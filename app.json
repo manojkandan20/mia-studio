@@ -5,18 +5,18 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFF4E6",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false,
+      "predictiveBackGestureEnabled": true,
       "package": "com.manoj.miastudio",
       "permissions": [
         "android.permission.INTERNET"
@@ -53,8 +53,24 @@
           }
         }
       ],
-      "./plugins/withWindowsCmake"
+      "./plugins/withWindowsCmake",
+      "expo-localization",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "delayAppMeasurementInit": true
+        }
+      ]
     ],
-    "scheme": "miastudio"
+    "scheme": "miastudio",
+    "extra": {
+      "backendUrl": "",
+      "admob": {
+        "rewarded": "ca-app-pub-3940256099942544/5224354917",
+        "interstitial": "ca-app-pub-3940256099942544/1033173712"
+      }
+    }
   }
 }

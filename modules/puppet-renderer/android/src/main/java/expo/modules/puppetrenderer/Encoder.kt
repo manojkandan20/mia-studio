@@ -26,7 +26,14 @@ class Encoder(private val path: String, private val w: Int, private val h: Int, 
   private val yRow = ByteArray(w)
 
   /** Step 1: encode the whole soundtrack to AAC and keep it in memory until the muxer starts. */
-  fun encodeAudio(pcm: FloatArray) {
+  fun encodeAudio(pcm: FloatArray) = encodeAudioStream(pcm.size) { start, out, n -> System.arraycopy(pcm, start, out, 0, n) }
+
+  /**
+   * Streaming version for long videos: [fill] writes samples start..start+n into out[0..n),
+   * so the whole soundtrack never has to sit in memory as floats.
+   */
+  fun encodeAudioStream(total: Int, fill: (Int, FloatArray, Int) -> Unit) {
+    val tmp = FloatArray(4096)
     val fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, Tts.SR, 1).apply {
       setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
       setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
@@ -45,14 +52,15 @@ class Encoder(private val path: String, private val w: Int, private val h: Int, 
         if (idx >= 0) {
           val buf = codec.getInputBuffer(idx)!!
           buf.clear()
-          val n = minOf(chunk, pcm.size - pos, buf.capacity() / 2)
+          val n = minOf(chunk, total - pos, buf.capacity() / 2)
           val ptsUs = pos * 1_000_000L / Tts.SR
           if (n <= 0) {
             codec.queueInputBuffer(idx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             inputDone = true
           } else {
+            fill(pos, tmp, n)
             for (i in 0 until n) {
-              val s = (pcm[pos + i].coerceIn(-1f, 1f) * 32767).toInt()
+              val s = (tmp[i].coerceIn(-1f, 1f) * 32767).toInt()
               buf.put((s and 255).toByte()); buf.put(((s shr 8) and 255).toByte())
             }
             codec.queueInputBuffer(idx, 0, n * 2, ptsUs, 0)

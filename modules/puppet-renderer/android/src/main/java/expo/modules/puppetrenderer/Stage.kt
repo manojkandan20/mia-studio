@@ -279,7 +279,7 @@ class Stage(private val W: Int, private val H: Int) {
     return Pose(dx, dy, rot, sx, sy, flip, tint, alpha)
   }
 
-  fun drawCharacter(c: Canvas, bmp: Bitmap, x: Float, targetH: Float, pose: Pose) {
+  fun drawCharacter(c: Canvas, bmp: Bitmap, x: Float, targetH: Float, pose: Pose, ground: Float = this.ground, shadow: Boolean = true) {
     if (pose.alpha <= 0) return
     val k = targetH / bmp.height
     val m = Matrix()
@@ -290,7 +290,7 @@ class Stage(private val W: Int, private val H: Int) {
     // soft shadow
     val lift = (-pose.dy / targetH).coerceIn(0f, 0.3f)
     val sw = bmp.width * k * 0.45f * (1 - lift)
-    c.drawOval(RectF(x + pose.dx - sw, ground - 18 * s, x + pose.dx + sw, ground + 18 * s), fillP(Color.argb((90 * (1 - lift)).toInt(), 20, 40, 10)))
+    if (shadow) c.drawOval(RectF(x + pose.dx - sw, ground - 18 * s, x + pose.dx + sw, ground + 18 * s), fillP(Color.argb((90 * (1 - lift)).toInt(), 20, 40, 10)))
     bmpPaint.alpha = pose.alpha
     bmpPaint.colorFilter = if (Color.alpha(pose.tint) > 0)
       PorterDuffColorFilter(pose.tint, PorterDuff.Mode.SRC_ATOP) else null
@@ -370,5 +370,98 @@ class Stage(private val W: Int, private val H: Int) {
     if (speaker != null) { tp.color = Color.argb((255 * a).toInt(), Color.red(nameColor), Color.green(nameColor), Color.blue(nameColor)); c.drawText(speaker, W * 0.08f, y, tp); y += lh }
     tp.color = Color.argb((255 * a).toInt(), 255, 255, 255)
     for (l in shown) { c.drawText(l, W * 0.08f, y, tp); y += lh }
+  }
+
+  // ------------------------------------------------------------------ puppet theatre
+
+  /** The opening of the puppet stage (where the story is acted), in frame pixels. */
+  val stageRect: RectF = if (portrait) RectF(W * 0.05f, H * 0.075f, W * 0.95f, H * 0.66f)
+    else RectF(W * 0.19f, H * 0.09f, W * 0.81f, H * 0.84f)
+
+  private var wall: Bitmap? = null
+
+  /** Theatre wall + the painted backdrop squeezed into the stage opening. */
+  fun theatreBack(c: Canvas, backdrop: Bitmap, bgName: String, t: Float) {
+    val w = wall ?: Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { b ->
+      val cc = Canvas(b)
+      grad(cc, 0f, H.toFloat(), Color.rgb(74, 20, 46), Color.rgb(32, 10, 28))
+      // little warm lights along the frame
+      val bulb = fillP(Color.argb(200, 255, 214, 120))
+      val n = 9
+      for (i in 0 until n) cc.drawCircle(W * (i + 0.5f) / n, H * 0.025f, 7 * s * 1.6f, bulb)
+      wall = b
+    }
+    c.drawBitmap(w, 0f, 0f, null)
+    c.save()
+    c.clipRect(stageRect)
+    c.drawBitmap(backdrop, null, stageRect, bmpPaint)
+    c.save()
+    c.translate(stageRect.left, stageRect.top)
+    c.scale(stageRect.width() / W, stageRect.height() / H)
+    liveLayer(c, bgName, t)
+    c.restore()
+    c.restore()
+  }
+
+  /** Characters standing on the puppet stage: their feet hide behind the stage floor. */
+  val stageGround get() = stageRect.bottom + H * 0.035f
+
+  /** Curtains, valance and stage floor drawn over the acting characters. */
+  fun theatreFront(c: Canvas, t: Float) {
+    val r = stageRect
+    val red = Color.rgb(178, 24, 43); val dark = Color.rgb(110, 10, 25)
+    // side curtains with soft folds, gently swaying
+    for (side in 0..1) {
+      val w = r.width() * 0.13f
+      val x0 = if (side == 0) r.left else r.right - w
+      val folds = 4
+      for (k in 0 until folds) {
+        val fw = w / folds
+        val sway = 3 * s * sin(t * 0.8f + k + side)
+        p.shader = LinearGradient(x0 + k * fw, 0f, x0 + (k + 1) * fw, 0f, intArrayOf(dark, red, dark), null, Shader.TileMode.CLAMP)
+        p.style = Paint.Style.FILL
+        val path = Path().apply {
+          moveTo(x0 + k * fw, r.top); lineTo(x0 + (k + 1) * fw, r.top)
+          lineTo(x0 + (k + 1) * fw + sway, r.bottom); lineTo(x0 + k * fw + sway, r.bottom); close()
+        }
+        c.drawPath(path, p)
+      }
+      p.shader = null
+      // gold tie-back
+      val ty = r.top + r.height() * 0.55f
+      c.drawRoundRect(RectF(x0 - 4 * s, ty, x0 + w + 4 * s, ty + 16 * s), 8 * s, 8 * s, fillP(Color.rgb(240, 190, 60)))
+    }
+    // valance with scallops
+    val vh = r.height() * 0.11f
+    c.drawRect(r.left - 10 * s, r.top - 6 * s, r.right + 10 * s, r.top + vh * 0.6f, fillP(red))
+    val n = 8; val sw = (r.width() + 20 * s) / n
+    for (i in 0 until n) c.drawArc(RectF(r.left - 10 * s + i * sw, r.top + vh * 0.2f, r.left - 10 * s + (i + 1) * sw, r.top + vh), 0f, 180f, true, fillP(red))
+    c.drawRect(r.left - 10 * s, r.top + vh * 0.5f, r.right + 10 * s, r.top + vh * 0.58f, fillP(Color.rgb(240, 190, 60)))
+    // wooden stage floor / booth ledge
+    val fh = H * 0.045f
+    p.shader = LinearGradient(0f, r.bottom - fh * 0.3f, 0f, r.bottom + fh, Color.rgb(176, 112, 60), Color.rgb(110, 64, 30), Shader.TileMode.CLAMP)
+    p.style = Paint.Style.FILL
+    c.drawRect(r.left - 14 * s, r.bottom - fh * 0.3f, r.right + 14 * s, r.bottom + fh, p)
+    p.shader = null
+    c.drawRect(r.left - 14 * s, r.bottom - fh * 0.3f, r.right + 14 * s, r.bottom - fh * 0.3f + 6 * s, fillP(Color.rgb(240, 190, 60)))
+    // outer frame edge
+    c.drawRect(r, lineP(Color.rgb(240, 190, 60), 6 * s))
+  }
+
+  /** Where the two hosts stand (in front of the stage) and how tall they are. */
+  fun hostSpot(i: Int): Triple<Float, Float, Float> = if (portrait)
+    Triple(W * (if (i == 0) 0.26f else 0.74f), H * 0.36f, H * 1.035f)
+  else Triple(W * (if (i == 0) 0.095f else 0.905f), H * 0.66f, H * 1.03f)
+
+  /** Booth front panel in front of the hosts (hides their lower bodies like real puppets). */
+  fun boothFront(c: Canvas) {
+    val top = if (portrait) H * 0.935f else H * 0.94f
+    p.shader = LinearGradient(0f, top, 0f, H.toFloat(), Color.rgb(196, 30, 58), Color.rgb(120, 14, 34), Shader.TileMode.CLAMP)
+    p.style = Paint.Style.FILL
+    c.drawRect(0f, top, W.toFloat(), H.toFloat(), p)
+    p.shader = null
+    c.drawRect(0f, top, W.toFloat(), top + 7 * s, fillP(Color.rgb(240, 190, 60)))
+    val star = fillP(Color.argb(200, 255, 220, 120))
+    for (i in 0 until 7) c.drawCircle(W * (i + 0.5f) / 7, top + (H - top) * 0.55f, 5 * s, star)
   }
 }

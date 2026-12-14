@@ -1,92 +1,151 @@
-import * as MediaLibrary from 'expo-media-library';
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import * as Sharing from 'expo-sharing';
+import * as Clipboard from 'expo-clipboard';
+import * as Media from 'expo-media-library';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useState } from 'react';
-import { Alert, Linking, ScrollView, Text, View } from 'react-native';
-import { Button, C, Card, Field, Hint, Label, Segmented, Toggle, s } from '@/components/ui';
+import { useCallback, useState } from 'react';
+import { Alert, Platform, Pressable, View } from 'react-native';
+import { Button, Card, Chip, Icon, type IconName, Notice, Screen, Section, T, Toggle } from '@/components/ui';
+import { useT } from '@/lib/i18n';
+import { writeMeta, type Meta } from '@/lib/meta';
 import { deleteProject, getProject, saveProject } from '@/lib/projects';
-import { loadSettings } from '@/lib/settings';
+import { reportContent } from '@/lib/report';
+import { useSettings } from '@/lib/settings';
+import { shareTo, TARGETS } from '@/lib/share';
+import { sp, useTheme } from '@/lib/theme';
 import type { Project } from '@/lib/types';
-import { uploadToYouTube } from '@/lib/youtube';
+
+function Player({ uri, wide }: { uri: string; wide: boolean }) {
+  const player = useVideoPlayer(uri, (pl) => { pl.loop = false; });
+  return (
+    <VideoView player={player} nativeControls fullscreenOptions={{ enable: true }} contentFit="contain"
+      style={{ width: '100%', aspectRatio: wide ? 16 / 9 : 9 / 16, maxHeight: 520, borderRadius: 16, backgroundColor: '#000', alignSelf: 'center' }} />
+  );
+}
 
 export default function VideoScreen() {
+  const t = useTheme();
+  const tr = useT();
+  const { settings: s } = useSettings();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const nav = useNavigation();
   const [p, setP] = useState<Project | null>(null);
-  const [title, setTitle] = useState('');
-  const [desc, setDesc] = useState('');
-  const [tags, setTags] = useState('');
-  const [kids, setKids] = useState(true);
-  const [privacy, setPrivacy] = useState<'private' | 'unlisted' | 'public'>('private');
-  const [busy, setBusy] = useState(false);
-  const player = useVideoPlayer(p?.file ?? null, (pl) => { pl.loop = false; });
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [metaBusy, setMetaBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [checks, setChecks] = useState({ edited: false, kids: false, ai: false });
 
-  useEffect(() => {
-    (async () => {
-      const proj = await getProject(id);
-      const st = await loadSettings();
-      if (!proj) { router.back(); return; }
-      setP(proj); setTitle(proj.title); setDesc(proj.description); setTags(proj.tags.join(', '));
-      setKids(st.madeForKids); setPrivacy(st.privacy);
-      nav.setOptions({ title: proj.title.slice(0, 28) });
-    })();
-  }, [id, nav]);
+  useFocusEffect(useCallback(() => { getProject(id).then((x) => setP(x ?? null)); }, [id]));
+  if (!p) return <Screen><T>{tr('Loading…')}</T></Screen>;
+  if (!p.file) {
+    return (
+      <Screen>
+        <Notice>{tr('This video has not been made yet.')}</Notice>
+        <Button title={tr('Open the script')} onPress={() => router.replace(`/project/${p.id}`)} />
+      </Screen>
+    );
+  }
 
-  if (!p) return <View style={s.screen} />;
-  const portrait = p.format === 'short';
-
-  const upload = async () => {
-    setBusy(true);
+  const share = async (target: (typeof TARGETS)[number]) => {
     try {
-      const updated = { ...p, title, description: desc, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) };
-      const yt = await uploadToYouTube(updated, { title, description: desc, tags: updated.tags, madeForKids: kids, privacy });
-      const saved = { ...updated, youtubeId: yt };
-      await saveProject(saved); setP(saved);
-      Alert.alert('Uploaded! 🎉', privacy === 'private' ? 'Your video is on YouTube as Private. Check it in YouTube Studio, then make it Public.' : 'Your video is on YouTube.');
-    } catch (e) {
-      Alert.alert('Upload failed', (e as Error).message);
-    } finally { setBusy(false); }
+      const r = await shareTo(p, target);
+      setNote(r === 'not_installed'
+        ? tr('{app} is not installed on this phone. Use "More apps" instead.', { app: target.label })
+        : tr('Title and description are copied. Paste them in {app}.', { app: target.label }));
+    } catch (e) { setNote((e as Error).message); }
   };
 
-  const saveToGallery = async () => {
-    const perm = await MediaLibrary.requestPermissionsAsync(true);
-    if (!perm.granted) return;
-    await MediaLibrary.saveToLibraryAsync(p.file);
-    Alert.alert('Saved', 'The video is in your gallery.');
+  const save = async () => {
+    try {
+      const perm = await Media.requestPermissionsAsync(true);
+      if (!perm.granted) { setNote(tr('Allow access to photos and videos to save to the gallery.')); return; }
+      await Media.Asset.create(p.file!);
+      setNote(tr('Saved to your gallery.'));
+    } catch (e) { setNote(tr('Could not save: {msg}', { msg: (e as Error).message })); }
   };
+
+  const makeMeta = async () => {
+    setMetaBusy(true);
+    try { setMeta(await writeMeta(p, s)); } catch (e) { setNote((e as Error).message); } finally { setMetaBusy(false); }
+  };
+  const pickTitle = async (title: string) => {
+    const d = { ...p, title };
+    if (meta) { d.description = `${meta.description}`.trim(); d.tags = meta.tags; }
+    await saveProject(d); setP(d);
+    await Clipboard.setStringAsync(title);
+    setNote(tr('Title saved and copied.'));
+  };
+  const copy = async (text: string) => { await Clipboard.setStringAsync(text); setNote(tr('Copied.')); };
+
+  const report = () => Alert.alert(tr('Report this video'), tr('Tell us if the AI made something wrong, harmful or not suitable for children.'), [
+    { text: tr('Cancel'), style: 'cancel' },
+    { text: tr('Not suitable for children'), onPress: () => reportContent(p, 'not suitable for children', s).then((r) => r === 'sent' && setNote(tr('Thank you. We will look at it.'))) },
+    { text: tr('Wrong or harmful'), onPress: () => reportContent(p, 'wrong or harmful', s).then((r) => r === 'sent' && setNote(tr('Thank you. We will look at it.'))) },
+  ]);
+
+  const remove = () => Alert.alert(tr('Delete this video?'), tr('The video and its script are removed from this phone.'), [
+    { text: tr('Cancel'), style: 'cancel' },
+    { text: tr('Delete'), style: 'destructive', onPress: async () => { await deleteProject(p.id); router.back(); } },
+  ]);
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.pad}>
-      <View style={{ alignItems: 'center', marginBottom: 14 }}>
-        <VideoView player={player} style={{ width: portrait ? 240 : '100%', aspectRatio: portrait ? 9 / 16 : 16 / 9, borderRadius: 16, backgroundColor: '#000' }} nativeControls />
-      </View>
+    <Screen>
+      {Platform.OS !== 'web' && <Player uri={p.file} wide={p.aspect === '16:9'} />}
+      <T kind="title" style={{ marginTop: sp.m }}>{p.title}</T>
+      {note && <View style={{ marginTop: sp.s }}><Notice tone="teal" icon="check-circle-outline">{note}</Notice></View>}
 
-      {p.youtubeId ? (
-        <Card style={{ borderColor: C.green }}>
-          <Text style={s.label}>✅ Uploaded to YouTube</Text>
-          <Button title="Open on YouTube" kind="secondary" onPress={() => Linking.openURL(`https://youtu.be/${p.youtubeId}`)} />
+      <Section title={tr('Before you post')}>
+        <Card>
+          <Toggle label={tr('I watched it and made it my own')} value={checks.edited} onChange={(v) => setChecks({ ...checks, edited: v })}
+            hint={tr('YouTube does not pay for repetitive or mass-produced videos.')} />
+          {p.mode === 'puppet' && (
+            <Toggle label={tr('I will mark it "Made for kids" on YouTube')} value={checks.kids} onChange={(v) => setChecks({ ...checks, kids: v })}
+              hint={tr('Required by law (COPPA) for videos made for children.')} />
+          )}
+          {p.mode !== 'clips' && (
+            <Toggle label={tr('I will tick "Altered or synthetic content" if it looks real')} value={checks.ai} onChange={(v) => setChecks({ ...checks, ai: v })}
+              hint={tr('Cartoons and puppets usually do not need it; realistic AI pictures do.')} />
+          )}
         </Card>
-      ) : null}
+      </Section>
 
-      <Card>
-        <Text style={s.h2}>Upload to YouTube</Text>
-        <Field label="Title" value={title} onChangeText={setTitle} maxLength={100} />
-        <Field label="Description" value={desc} onChangeText={setDesc} multiline />
-        <Field label="Tags (comma separated)" value={tags} onChangeText={setTags} />
-        <Toggle label="Made for kids" value={kids} onChange={setKids} hint="Required by law (COPPA) if the video is for children. Turns off comments and personalised ads." />
-        <Label>Visibility</Label>
-        <Segmented options={[{ label: 'Private', value: 'private' as const }, { label: 'Unlisted', value: 'unlisted' as const }, { label: 'Public', value: 'public' as const }]} value={privacy} onChange={setPrivacy} />
-        <Button title={p.youtubeId ? 'Upload again' : 'Upload to YouTube'} kind="youtube" icon="▶" busy={busy} onPress={upload} />
-        <Hint>Tip: upload as Private first and watch it in YouTube Studio. Add your own voice or edits to make every video special — YouTube may not pay for repetitive, mass-produced AI videos.</Hint>
-      </Card>
+      <Section title={tr('Share')}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: sp.s }}>
+          {TARGETS.map((x) => (
+            <Pressable key={x.id} onPress={() => share(x)} accessibilityRole="button" accessibilityLabel={tr('Share to {app}', { app: x.label })}
+              style={({ pressed }) => ({ flexBasis: '30%', flexGrow: 1, minHeight: 80, borderRadius: 16, borderWidth: 1.5, borderColor: t.line, backgroundColor: pressed ? t.surface2 : t.surface, alignItems: 'center', justifyContent: 'center', padding: sp.s })}>
+              <Icon name={x.icon as IconName} size={30} color={x.id === 'more' ? t.sub : x.color} />
+              <T kind="small" color={t.ink} center>{tr(x.label)}</T>
+            </Pressable>
+          ))}
+        </View>
+        <T kind="small" style={{ marginTop: sp.s }}>{tr('The app opens with your video. Title and description are copied, ready to paste.')}</T>
+        <Button kind="secondary" icon="download" title={tr('Save to gallery')} onPress={save} />
+      </Section>
 
-      <Button title="Save to gallery" kind="secondary" icon="💾" onPress={saveToGallery} />
-      <Button title="Share" kind="secondary" icon="📤" onPress={() => Sharing.shareAsync(p.file, { mimeType: 'video/mp4' })} />
-      <Button title="Delete" kind="danger" onPress={() => Alert.alert('Delete video?', 'This removes it from your phone.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: async () => { await deleteProject(p.id); router.back(); } },
-      ])} />
-    </ScrollView>
+      <Section title={tr('Title, description and hashtags')}>
+        {!meta ? (
+          <Button kind="secondary" icon="auto-fix" busy={metaBusy} title={tr('Write them for me')} onPress={makeMeta} />
+        ) : (
+          <>
+            <T kind="label" style={{ marginBottom: sp.s }}>{tr('Pick a title')}</T>
+            <View style={{ gap: sp.s, marginBottom: sp.m }}>
+              {meta.titles.map((x) => <Chip key={x} label={x} icon="format-title" onPress={() => pickTitle(x)} />)}
+            </View>
+            <Card>
+              <T kind="body">{meta.description}</T>
+              <T kind="small" style={{ marginTop: sp.s }}>{meta.hashtags.join(' ')}</T>
+            </Card>
+            <Button kind="secondary" icon="content-copy" title={tr('Copy description and hashtags')} onPress={() => copy(`${meta.description}\n\n${meta.hashtags.join(' ')}`)} />
+            <Button kind="quiet" icon="tag-outline" title={tr('Copy tags')} onPress={() => copy(meta.tags.join(', '))} />
+          </>
+        )}
+      </Section>
+
+      <Section title={tr('More')}>
+        <Button kind="secondary" icon="image-edit-outline" title={tr('Make a thumbnail')} onPress={() => router.push(`/thumbnail/${p.id}`)} />
+        {p.mode !== 'clips' && <Button kind="secondary" icon="pencil" title={tr('Edit and make again')} onPress={() => router.push(`/project/${p.id}`)} />}
+        <Button kind="quiet" icon="flag-outline" title={tr('Report a problem with this video')} onPress={report} />
+        <Button kind="quiet" icon="delete-outline" title={tr('Delete video')} onPress={remove} />
+      </Section>
+    </Screen>
   );
 }

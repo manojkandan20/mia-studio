@@ -1,0 +1,31 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+  <queries>
+    <package android:name="com.google.android.youtube" />
+    <package android:name="com.instagram.android" />
+    <package android:name="com.whatsapp" />
+    <package android:name="com.whatsapp.w4b" />
+    <package android:name="com.facebook.katana" />
+    <package android:name="in.mohalla.video" />
+    <package android:name="com.google.android.apps.youtube.creator" />
+  </queries>
+
+  <application>
+    <provider
+      android:name="expo.modules.puppetrenderer.PuppetFileProvider"
+      android:authorities="${applicationId}.puppet.files"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/puppet_file_paths" />
+    </provider>
+    <service
+      android:name="expo.modules.puppetrenderer.RenderService"
+      android:exported="false"
+      android:foregroundServiceType="mediaProcessing|dataSync" />
+  </application>
+</manifest>

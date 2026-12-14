@@ -1,24 +1,45 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { C } from '@/components/ui';
+import { useEffect } from 'react';
+import { Platform } from 'react-native';
+import { startAds } from '@/lib/ads';
+import { useT } from '@/lib/i18n';
+import { SettingsProvider } from '@/lib/settings';
+import { useTheme } from '@/lib/theme';
+
+function Root() {
+  const t = useTheme();
+  const tr = useT();
+  useEffect(() => { if (Platform.OS === 'android') startAds(); }, []);
+  return (
+    <>
+      <StatusBar style={t.dark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: t.bg },
+          headerTitleStyle: { fontWeight: '800', color: t.ink },
+          headerTintColor: t.primary,
+          contentStyle: { backgroundColor: t.bg },
+          headerShadowVisible: false,
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="welcome" options={{ headerShown: false }} />
+        <Stack.Screen name="create/puppet" options={{ title: tr('Puppet show') }} />
+        <Stack.Screen name="create/faceless" options={{ title: tr('Faceless video') }} />
+        <Stack.Screen name="create/clips" options={{ title: tr('Edit my clips') }} />
+        <Stack.Screen name="project/[id]" options={{ title: tr('Script') }} />
+        <Stack.Screen name="video/[id]" options={{ title: tr('Your video') }} />
+        <Stack.Screen name="thumbnail/[id]" options={{ title: tr('Thumbnail maker') }} />
+      </Stack>
+    </>
+  );
+}
 
 export default function Layout() {
   return (
-    <>
-      <StatusBar style="dark" />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: C.bg },
-          headerTitleStyle: { fontWeight: '800', color: C.ink },
-          headerTintColor: C.primaryDark,
-          contentStyle: { backgroundColor: C.bg },
-        }}
-      >
-        <Stack.Screen name="index" options={{ title: 'Mia Studio' }} />
-        <Stack.Screen name="create" options={{ title: 'New videos' }} />
-        <Stack.Screen name="video/[id]" options={{ title: 'Video' }} />
-        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
-      </Stack>
-    </>
+    <SettingsProvider>
+      <Root />
+    </SettingsProvider>
   );
 }

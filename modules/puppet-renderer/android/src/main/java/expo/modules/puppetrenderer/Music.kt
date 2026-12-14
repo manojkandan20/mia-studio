@@ -37,6 +37,23 @@ object Music {
   }
 
   /** Each scene can switch mood; [sceneMoods] = (startSec, mood). */
+  private val loops = HashMap<String, FloatArray>()
+
+  /**
+   * A seamless loop for one mood (32 beats, ~15-30 s). Long videos read the music from
+   * these loops instead of rendering minutes of audio into memory.
+   */
+  fun loop(name: String): FloatArray = loops.getOrPut(name) {
+    val m = mood(name)
+    val len = 32 * 60.0 / m.bpm
+    val raw = render(len + 2.0, listOf(0.0 to name))
+    val n = (len * Tts.SR).toInt()
+    val out = FloatArray(n) { raw[it] }
+    for (i in n until raw.size) out[i - n] += raw[i]   // wrap the ringing tail to the start
+    var peak = 1e-6f; for (v in out) peak = maxOf(peak, abs(v)); for (i in out.indices) out[i] /= peak
+    out
+  }
+
   fun render(totalSec: Double, sceneMoods: List<Pair<Double, String>>): FloatArray {
     val buf = FloatArray((totalSec * Tts.SR).toInt() + 1)
     var t = 0.0; var b = 0
