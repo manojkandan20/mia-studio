@@ -1,0 +1,148 @@
+package expo.modules.puppetrenderer
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** Turns a VideoSpec into a finished MP4: voices -> timeline -> music mix -> frames. */
+class Renderer(private val ctx: Context, private val spec: VideoSpec, private val progress: (String, Double) -> Unit) {
+  @Volatile var cancelled = false
+
+  private class Beat(val scene: Int, val indexInScene: Int, val spec: BeatSpec, val voice: FloatArray, val start: Double, val dur: Double)
+
+  private val NAME_COLORS = intArrayOf(Color.rgb(255, 214, 10), Color.rgb(120, 200, 255), Color.rgb(150, 240, 140),
+    Color.rgb(255, 150, 200), Color.rgb(255, 170, 90), Color.rgb(200, 160, 255))
+
+  fun run(): String {
+    val W = spec.width; val H = spec.height; val fps = spec.fps
+    val cache = File(ctx.cacheDir, "puppet").apply { mkdirs() }
+    val charIndex = spec.chars.withIndex().associate { it.value.id to it.index }
+
+    // ---- 1. voices
+    progress("voices", 0.0)
+    val tts = Tts(ctx, spec.language)
+    val beats = ArrayList<Beat>()
+    val flat = spec.scenes.withIndex().flatMap { (si, sc) -> sc.beats.withIndex().map { (bi, b) -> Triple(si, bi, b) } }
+    var t = 0.0
+    try {
+      flat.forEachIndexed { k, (si, bi, b) ->
+        if (cancelled) throw InterruptedException("cancelled")
+        val v = spec.chars.firstOrNull { it.id == b.speaker }?.voice ?: spec.narrator
+        val pcm = tts.synth(b.text, v, cache, "b$k")
+        var lead = 0.35
+        if (k == 0) lead += 2.2                    // opening title
+        if (bi == 0 && spec.scenes[si].title != null && k != 0) lead += 1.6
+        val actionTime = if (b.actions.values.any { it == "walk_in" || it == "walk_out" || it == "fall" }) 2.4 else 0.0
+        var dur = max(lead + pcm.size / Tts.SR.toDouble() + 0.45, max(2.2, lead + actionTime))
+        if (k == flat.size - 1) dur += 2.0
+        beats.add(Beat(si, bi, b, pcm, t + lead, dur))
+        t += dur
+        progress("voices", (k + 1.0) / flat.size)
+      }
+    } finally { tts.shutdown() }
+    val total = t
+    // beat start times (voice starts at Beat.start; beat itself starts at start - lead)
+    val beatStarts = DoubleArray(beats.size); var acc = 0.0
+    beats.forEachIndexed { i, b -> beatStarts[i] = acc; acc += b.dur }
+
+    // ---- 2. soundtrack
+    progress("music", 0.0)
+    val sceneStart = DoubleArray(spec.scenes.size) { si -> beatStarts[beats.indexOfFirst { it.scene == si }.coerceAtLeast(0)] }
+    val music = Music.render(total, spec.scenes.indices.map { sceneStart[it] to spec.musicMood })
+    val n = music.size
+    val voice = FloatArray(n)
+    for (b in beats) { val s0 = (b.start * Tts.SR).toInt(); for (i in b.voice.indices) if (s0 + i < n) voice[s0 + i] += b.voice[i] }
+    var vp = 1e-6f; for (v in voice) vp = max(vp, abs(v)); for (i in voice.indices) voice[i] = voice[i] / vp * 0.92f
+    // duck music under speech (smoothed envelope)
+    val mix = FloatArray(n)
+    val win = 2205; var env = 0f; var duck = 0.22f
+    for (i in 0 until n) {
+      env = max(abs(voice[i]), env * 0.9995f)
+      val target = if (env > 0.03f) 0.09f else 0.22f
+      duck += (target - duck) * 0.0004f
+      mix[i] = voice[i] + music[i] * duck
+    }
+    val fade = min(n, (0.8 * Tts.SR).toInt()); for (i in 0 until fade) mix[n - 1 - i] *= i / fade.toFloat()
+    val enc = Encoder(spec.output, W, H, fps)
+    try {
+      enc.encodeAudio(mix)
+
+      // ---- 3. pictures
+      progress("frames", 0.0)
+      val stage = Stage(W, H)
+      val portrait = H > W
+      val sprites = spec.chars.map { ch ->
+        val path = ch.image ?: Imaging.drawCritter(ch.builtin ?: "bear", ch.color, File(cache, "critter_${ch.id}.png").path)
+        BitmapFactory.decodeFile(path) ?: Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
+      }
+      val bgCache = HashMap<Int, Bitmap>()
+      val frame = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(frame)
+      // who is on stage in each scene, and where they stand
+      val cast = spec.scenes.map { sc ->
+        val ids = LinkedHashSet<String>()
+        sc.beats.forEach { b -> if (b.speaker in charIndex) ids.add(b.speaker); b.actions.keys.filter { it in charIndex }.forEach { ids.add(it) } }
+        if (ids.isEmpty()) spec.chars.map { it.id } else ids.toList()
+      }
+      // last known action per character carries over between beats (e.g. after walk_out they stay gone)
+      enc.startVideo(if (W * H >= 1920 * 1080) 8_000_000 else 4_500_000)
+      val frames = (total * fps).toInt()
+      var bi = 0
+      for (f in 0 until frames) {
+        if (cancelled) throw InterruptedException("cancelled")
+        val tm = f / fps.toDouble()
+        while (bi < beats.size - 1 && tm >= beatStarts[bi + 1]) bi++
+        val beat = beats[bi]; val sc = spec.scenes[beat.scene]
+        val lt = (tm - beatStarts[bi]).toFloat()
+        val bg = bgCache.getOrPut(beat.scene) { stage.background(sc.background, sc.bgImage) }
+        canvas.drawBitmap(bg, 0f, 0f, null)
+        stage.liveLayer(canvas, sc.background, tm.toFloat())
+        val ids = cast[beat.scene]
+        val speaking = tm >= beat.start && tm <= beat.start + beat.voice.size / Tts.SR.toDouble()
+        ids.forEachIndexed { slot, id ->
+          val ci = charIndex[id] ?: return@forEachIndexed
+          val ch = spec.chars[ci]
+          var action = beat.spec.actions[id]
+          if (action == null) {   // carry over "gone" / "fallen" states from earlier beats in this scene
+            for (k in bi - 1 downTo 0) {
+              if (beats[k].scene != beat.scene) break
+              val a = beats[k].spec.actions[id] ?: continue
+              action = when (a) { "walk_out", "hidden", "offstage" -> "hidden"; "sleep" -> "sleep"; else -> "idle" }; break
+            }
+          }
+          val x = W * (slot + 1f) / (ids.size + 1f)
+          val h = H * (if (portrait) 0.40f else 0.55f) * ch.scale * (if (ids.size >= 4) 0.85f else 1f)
+          val pose = stage.pose(action ?: "idle", lt, beat.dur.toFloat(), tm.toFloat(), speaking && beat.spec.speaker == id, h, slot < ids.size / 2f, ci * 0.7f)
+          stage.drawCharacter(canvas, sprites[ci], x, h, pose)
+        }
+        stage.effect(canvas, beat.spec.effect, lt)
+        // texts
+        if (spec.subtitles && tm >= beat.start - 0.1) {
+          val sp = spec.chars.firstOrNull { it.id == beat.spec.speaker }
+          val col = sp?.let { NAME_COLORS[(charIndex[it.id] ?: 0) % NAME_COLORS.size] } ?: Color.WHITE
+          val fadeIn = ((tm - beat.start + 0.1) / 0.25).toFloat()
+          stage.caption(canvas, sp?.name, beat.spec.text, col, min(fadeIn, 1f))
+        }
+        if (tm < 3.0) stage.title(canvas, spec.title, H * (if (portrait) 0.10f else 0.12f), if (portrait) 96f else 84f, Color.rgb(255, 214, 10), min(1f, (tm / 0.5).toFloat()) * min(1f, ((3.0 - tm) / 0.5).toFloat()))
+        if (beat.indexInScene == 0 && sc.title != null && bi != 0 && lt < 2.2f)
+          stage.title(canvas, sc.title, H * (if (portrait) 0.10f else 0.12f), 78f, Color.WHITE, min(1f, lt / 0.4f) * min(1f, (2.2f - lt) / 0.4f))
+        // fade from/to black at scene changes and at the ends
+        val edge = min(min(tm - sceneStart[beat.scene], total - tm), (beatStarts.getOrNull(beats.indexOfFirst { it.scene == beat.scene + 1 }) ?: total) - tm)
+        if (edge < 0.35) canvas.drawColor(Color.argb((255 * (1 - edge / 0.35)).toInt().coerceIn(0, 255), 0, 0, 0))
+        enc.addFrame(frame)
+        if (f % fps == 0) progress("frames", f / frames.toDouble())
+      }
+      enc.finish()
+    } catch (e: Throwable) {
+      enc.abort(); File(spec.output).delete(); throw e
+    }
+    progress("done", 1.0)
+    return spec.output
+  }
+}
