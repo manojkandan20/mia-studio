@@ -44,3 +44,6 @@ yarn-error.*
 modules/*/android/build/
 modules/*/android/.cxx/
 build.log
+
+# local screenshots
+build-preview/
