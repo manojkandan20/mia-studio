@@ -14,6 +14,29 @@ import kotlin.math.min
 class Renderer(private val ctx: Context, private val spec: VideoSpec, private val progress: (String, Double) -> Unit) {
   @Volatile var cancelled = false
 
+  /** Accepts a plain path, a file:// or content:// URI, or an Android resource name (release-build bundled assets). */
+  private fun loadImage(src: String): Bitmap? {
+    try {
+      if (src.startsWith("content:") || src.startsWith("android.resource:")) {
+        return ctx.contentResolver.openInputStream(android.net.Uri.parse(src))?.use { BitmapFactory.decodeStream(it) }
+      }
+      if (src.startsWith("file:///android_asset/")) {
+        return ctx.assets.open(src.removePrefix("file:///android_asset/")).use { BitmapFactory.decodeStream(it) }
+      }
+      val path = if (src.startsWith("file:")) (android.net.Uri.parse(src).path ?: src.removePrefix("file://")) else src
+      BitmapFactory.decodeFile(path)?.let { return it }
+      // bare resource name like "assets_characters_mia"
+      val name = path.substringAfterLast('/').substringBeforeLast('.')
+      for (type in arrayOf("drawable", "raw")) {
+        val id = ctx.resources.getIdentifier(name, type, ctx.packageName)
+        if (id != 0) ctx.resources.openRawResource(id).use { s -> BitmapFactory.decodeStream(s)?.let { return it } }
+      }
+    } catch (e: Exception) {
+      android.util.Log.w("PuppetRenderer", "loadImage failed for $src", e)
+    }
+    return null
+  }
+
   private class Beat(val scene: Int, val indexInScene: Int, val spec: BeatSpec, val voice: FloatArray, val start: Double, val dur: Double)
 
   private val NAME_COLORS = intArrayOf(Color.rgb(255, 214, 10), Color.rgb(120, 200, 255), Color.rgb(150, 240, 140),
@@ -78,8 +101,10 @@ class Renderer(private val ctx: Context, private val spec: VideoSpec, private va
       val stage = Stage(W, H)
       val portrait = H > W
       val sprites = spec.chars.map { ch ->
-        val path = ch.image ?: Imaging.drawCritter(ch.builtin ?: "bear", ch.color, File(cache, "critter_${ch.id}.png").path)
-        BitmapFactory.decodeFile(path) ?: Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
+        val critter = { Imaging.drawCritter(ch.builtin ?: "bear", ch.color, File(cache, "critter_${ch.id}.png").path) }
+        val bmp = ch.image?.let { loadImage(it) } ?: BitmapFactory.decodeFile(critter())
+        if (bmp == null) android.util.Log.w("PuppetRenderer", "could not load picture for ${ch.id}: ${ch.image}")
+        bmp ?: Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
       }
       val bgCache = HashMap<Int, Bitmap>()
       val frame = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)

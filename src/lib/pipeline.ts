@@ -17,7 +17,7 @@ const bundled: Record<string, number> = {
 async function bundledPath(id: string) {
   const a = Asset.fromModule(bundled[id]);
   await a.downloadAsync();
-  return a.localUri!;
+  return a.localUri ?? a.uri;
 }
 
 /** Free picture generator (Pollinations). Returns null if it fails, so we can fall back. */
@@ -90,7 +90,7 @@ export async function generateVideos(req: CreateRequest, s: Settings, onStep: (s
       width: w, height: h, fps: 24, output: out.uri.replace('file://', ''), title: story.title,
       subtitles: s.subtitles, music: story.music, language: req.language,
       narrator: { pitch: 1.0, rate: 0.95 },
-      characters: story.characters.map((c) => ({ id: c.id, name: c.name, image: c.image?.replace('file://', ''), builtin: c.builtin, color: c.color, voice: c.voice, scale: c.scale ?? 1 })),
+      characters: story.characters.map((c) => ({ id: c.id, name: c.name, image: c.image, builtin: c.builtin, color: c.color, voice: c.voice, scale: c.scale ?? 1 })),
       scenes: story.scenes,
     };
     const sub = PuppetRenderer.addListener('onProgress', (e) => {
