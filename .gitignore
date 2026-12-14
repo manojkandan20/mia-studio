@@ -43,3 +43,4 @@ yarn-error.*
 # native module build output
 modules/*/android/build/
 modules/*/android/.cxx/
+build.log
