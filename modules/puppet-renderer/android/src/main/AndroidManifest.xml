@@ -15,7 +15,8 @@
     <package android:name="com.google.android.apps.youtube.creator" />
   </queries>
 
-  <application>
+  <!-- long shows (up to 30 min) keep several minutes of voice audio in memory -->
+  <application android:largeHeap="true">
     <provider
       android:name="expo.modules.puppetrenderer.PuppetFileProvider"
       android:authorities="${applicationId}.puppet.files"
