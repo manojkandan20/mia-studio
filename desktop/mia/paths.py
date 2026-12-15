@@ -10,6 +10,9 @@ import base64
 import hashlib
 import os
 import re
+import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -68,15 +71,32 @@ def resolve(ref: str) -> str:
     return ref   # a plain Windows path
 
 
+_one_at_a_time = threading.Lock()
+
+
+def _get(url: str) -> bytes:
+    """Free picture services allow only a few pictures at a time from one computer: ask one at a
+    time, and when told to wait (402/429/503), wait a little and ask again."""
+    req = urllib.request.Request(url, headers={'User-Agent': 'MiaStudio/1.0 (video maker app)'})
+    with _one_at_a_time:
+        for wait in (6, 15, 0):
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    return r.read()
+            except urllib.error.HTTPError as e:
+                if e.code not in (402, 429, 503) or not wait:
+                    raise
+            time.sleep(wait)
+    raise RuntimeError('unreachable')
+
+
 def download(url: str, min_bytes: int = 0) -> str:
     name = hashlib.sha1(url.encode('utf8')).hexdigest()[:20]
     ext = os.path.splitext(urllib.parse.urlparse(url).path)[1][:5] or '.jpg'
     out = os.path.join(FOLDERS['work'], 'web_' + name + ext)
     if os.path.exists(out) and os.path.getsize(out) > min_bytes:
         return out
-    req = urllib.request.Request(url, headers={'User-Agent': 'MiaStudio/1.0 (video maker app)'})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        data = r.read()
+    data = _get(url)
     if len(data) < min_bytes:
         raise ValueError('The picture could not be made.')
     with open(out, 'wb') as f:
