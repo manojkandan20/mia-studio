@@ -17,6 +17,18 @@
 
   <!-- long shows (up to 30 min) keep several minutes of voice audio in memory -->
   <application android:largeHeap="true">
+    <!-- shows the error on screen if the app ever crashes (instead of just closing) -->
+    <provider
+      android:name="expo.modules.puppetrenderer.CrashCatcher"
+      android:authorities="${applicationId}.crashcatcher"
+      android:exported="false"
+      android:initOrder="1000" />
+    <activity
+      android:name="expo.modules.puppetrenderer.CrashActivity"
+      android:process=":crash"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     <provider
       android:name="expo.modules.puppetrenderer.PuppetFileProvider"
       android:authorities="${applicationId}.puppet.files"
