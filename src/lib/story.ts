@@ -233,8 +233,13 @@ export function writeOffline(req: PuppetRequest, part = 0, parts = 1, minutes = 
   const ai = shift % pool.length;
   let bi = (shift + 1 + part) % pool.length;
   if (bi === ai) bi = (bi + 1) % pool.length;
-  const [aKind, aName] = pool[ai];
-  const [bKind, bName] = pool[bi];
+  const [aKind, aName0] = pool[ai];
+  const [bKind, bName0] = pool[bi];
+  // names the user gave ("a rabbit called Rosy") win over the built-in ones
+  const given = [...idea.matchAll(/\b(?:called|named)\s+([A-Z][\p{L}]+)/gu)].map((m) => m[1]);
+  const rename = (n: string, i: number) => (given[i] && found.length > i ? `${given[i]} the ${n.split(' the ')[1] ?? n}` : n);
+  const aName = rename(aName0, ai === 0 ? 0 : -1);
+  const bName = rename(bName0, bi === 1 ? 1 : -1);
   const place = PLACES.find(([re]) => re.test(idea));
   const bg = place?.[1] ?? ['park', 'forest', 'farm', 'beach', 'jungle', 'room'][part % 6];
   const fx = place?.[2] ?? 'none';

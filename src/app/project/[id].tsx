@@ -1,9 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { KeepAwake } from '@/components/KeepAwake';
 import { Button, Card, Choice, Field, Icon, Notice, Progress, Screen, Section, T } from '@/components/ui';
 import { freeAiLeft, showRewarded, consumeFreeAi } from '@/lib/ads';
+import { ask } from '@/lib/dialog';
 import { useT } from '@/lib/i18n';
 import { cancelRender, makeVideo, type Step } from '@/lib/pipeline';
 import { deleteProject, getProject, saveProject } from '@/lib/projects';
@@ -53,7 +54,7 @@ export default function ProjectScreen() {
     if (needsAiPictures(p)) {
       if ((await freeAiLeft()) > 0) await consumeFreeAi();
       else {
-        const ok = await new Promise<boolean>((res) => Alert.alert(
+        const ok = await new Promise<boolean>((res) => ask(
           tr('Unlock AI pictures'),
           tr('You have used today\'s 2 free videos with AI pictures. Watch a short ad to make this one, or come back tomorrow.'),
           [{ text: tr('Not now'), style: 'cancel', onPress: () => res(false) }, { text: tr('Watch ad'), onPress: () => res(true) }],
@@ -74,7 +75,7 @@ export default function ProjectScreen() {
     }
   };
 
-  const remove = () => Alert.alert(tr('Delete this draft?'), tr('This cannot be undone.'), [
+  const remove = () => ask(tr('Delete this draft?'), tr('This cannot be undone.'), [
     { text: tr('Cancel'), style: 'cancel' },
     { text: tr('Delete'), style: 'destructive', onPress: async () => { await deleteProject(p.id); router.back(); } },
   ]);
@@ -122,7 +123,7 @@ export default function ProjectScreen() {
             <T kind="small" style={{ marginBottom: sp.s }}>{tr('Tap a scene to read and change its lines. Making it your own keeps your channel safe on YouTube.')}</T>
             {story.scenes.map((sc, si) => (
               <Card key={si}>
-                <Pressable onPress={() => setOpen(open === si ? -1 : si)} accessibilityRole="button" accessibilityState={{ expanded: open === si }}
+                <Pressable onPress={() => setOpen(open === si ? -1 : si)} accessibilityRole="button" accessibilityState={{ expanded: open === si }} aria-expanded={open === si}
                   style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: sp.s }}>
                   <T kind="label" style={{ flex: 1 }}>{tr('Scene {n}', { n: si + 1 })}{sc.title ? ` · ${sc.title}` : ''} ({sc.beats.length})</T>
                   <Icon name={open === si ? 'chevron-up' : 'chevron-down'} />

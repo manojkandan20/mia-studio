@@ -51,6 +51,8 @@ export function Button({ title, onPress, kind = 'primary', disabled, busy, icon,
       accessibilityLabel={title}
       accessibilityHint={hint}
       accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
+      aria-disabled={!!(disabled || busy)}
+      aria-busy={!!busy}
       onPress={onPress}
       disabled={disabled || busy}
       style={({ pressed }) => [
@@ -122,7 +124,7 @@ export function Field(props: TextInputProps & { label: string; hint?: string }) 
 export function Toggle({ label, value, onChange, hint }: { label: string; value: boolean; onChange: (v: boolean) => void; hint?: string }) {
   const t = useTheme();
   return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ checked: value }}
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ checked: value }} aria-checked={value}
       onPress={() => onChange(!value)} style={[s.row, { minHeight: sp.touch, gap: sp.m, marginBottom: sp.s }]}>
       <View style={{ flex: 1 }}>
         <T kind="label">{label}</T>
@@ -146,7 +148,7 @@ export function Choice<V extends string | number>({ label, options, value, onCha
         {options.map((o) => {
           const on = o.value === value;
           return (
-            <Pressable key={String(o.value)} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityLabel={o.label} accessibilityState={{ checked: on }}
+            <Pressable key={String(o.value)} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityLabel={o.label} accessibilityState={{ checked: on }} aria-checked={on}
               style={[s.chip, { backgroundColor: on ? t.primary : t.surface, borderColor: on ? t.primary : t.line }]}>
               {o.icon ? <Icon name={o.icon} size={20} color={on ? t.onPrimary : t.ink} /> : null}
               <Text maxFontSizeMultiplier={MAX_SCALE} style={[type.label, { color: on ? t.onPrimary : t.ink }]}>{o.label}</Text>

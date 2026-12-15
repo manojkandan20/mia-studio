@@ -3,8 +3,9 @@ import * as Media from 'expo-media-library';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useCallback, useState } from 'react';
-import { Alert, Platform, Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { Button, Card, Chip, Icon, type IconName, Notice, Screen, Section, T, Toggle } from '@/components/ui';
+import { ask } from '@/lib/dialog';
 import { useT } from '@/lib/i18n';
 import { writeMeta, type Meta } from '@/lib/meta';
 import { deleteProject, getProject, saveProject } from '@/lib/projects';
@@ -75,13 +76,13 @@ export default function VideoScreen() {
   };
   const copy = async (text: string) => { await Clipboard.setStringAsync(text); setNote(tr('Copied.')); };
 
-  const report = () => Alert.alert(tr('Report this video'), tr('Tell us if the AI made something wrong, harmful or not suitable for children.'), [
+  const report = () => ask(tr('Report this video'), tr('Tell us if the AI made something wrong, harmful or not suitable for children.'), [
     { text: tr('Cancel'), style: 'cancel' },
     { text: tr('Not suitable for children'), onPress: () => reportContent(p, 'not suitable for children', s).then((r) => r === 'sent' && setNote(tr('Thank you. We will look at it.'))) },
     { text: tr('Wrong or harmful'), onPress: () => reportContent(p, 'wrong or harmful', s).then((r) => r === 'sent' && setNote(tr('Thank you. We will look at it.'))) },
   ]);
 
-  const remove = () => Alert.alert(tr('Delete this video?'), tr('The video and its script are removed from this phone.'), [
+  const remove = () => ask(tr('Delete this video?'), tr('The video and its script are removed from this phone.'), [
     { text: tr('Cancel'), style: 'cancel' },
     { text: tr('Delete'), style: 'destructive', onPress: async () => { await deleteProject(p.id); router.back(); } },
   ]);

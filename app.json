@@ -31,7 +31,6 @@
       "expo-sharing",
       "expo-secure-store",
       "expo-asset",
-      "@react-native-google-signin/google-signin",
       [
         "expo-image-picker",
         {
