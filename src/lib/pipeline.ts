@@ -22,8 +22,7 @@ async function bundledPath(id: string) {
   return a.localUri ?? a.uri;
 }
 
-const sourceNote = (src: string) =>
-  src === 'offline' ? ' (offline writer — connect to the internet for stories that follow your idea closely)' : '';
+const OFFLINE_NOTE = 'The AI writer could not be reached, so a simpler built-in writer was used. Check the lines before making the video. For stories that always follow your idea, add a free Google Gemini key in Settings > Advanced.';
 
 // ---------------------------------------------------------------- drafts
 
@@ -33,7 +32,7 @@ export async function createPuppetDraft(req: PuppetRequest, s: Settings, onStep:
     id: newId(), mode: 'puppet', status: 'draft', title: story.title, description: story.description, tags: story.tags,
     aspect: req.aspect, minutes: req.minutes, language: req.language, createdAt: Date.now(), updatedAt: Date.now(),
     story, idea: req.idea, useHosts: req.useHosts, captionStyle: s.captionStyle,
-    error: sources.includes('offline') ? `Some parts were written by the offline writer${sourceNote('offline')}.` : undefined,
+    error: sources.includes('offline') ? OFFLINE_NOTE : undefined,
   };
   await saveProject(p);
   return p;
@@ -46,7 +45,7 @@ export async function createFacelessDraft(req: FacelessRequest, s: Settings, onS
     id: newId(), mode: 'faceless', status: 'draft', title: story.title, description: story.description, tags: story.tags,
     aspect: req.aspect, minutes: req.minutes, language: req.language, createdAt: Date.now(), updatedAt: Date.now(),
     story, idea: req.topic, visuals: req.visuals, photos: req.photos, captionStyle: 'bold', accent: '#FFD60A',
-    error: source === 'offline' ? `This is a starter outline${sourceNote('offline')}. Edit the lines before making the video.` : undefined,
+    error: source === 'offline' ? OFFLINE_NOTE : undefined,
   };
   await saveProject(p);
   return p;
