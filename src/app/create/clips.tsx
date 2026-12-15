@@ -1,8 +1,8 @@
 import * as ImagePicker from 'expo-image-picker';
-import { useKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, Platform, Pressable, View } from 'react-native';
+import { KeepAwake } from '@/components/KeepAwake';
 import { Button, Card, Choice, Field, Icon, Notice, Progress, Screen, Section, Stepper, T } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 import { cancelRender, createClipsDraft, makeVideo, type Step } from '@/lib/pipeline';
@@ -11,8 +11,6 @@ import { sp, useTheme } from '@/lib/theme';
 import { MOODS, type Aspect, type ClipItem } from '@/lib/types';
 
 const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}.${Math.floor((sec % 1) * 10)}`;
-
-function KeepAwake() { useKeepAwake(); return null; }
 
 export default function CreateClips() {
   const t = useTheme();
@@ -46,6 +44,7 @@ export default function CreateClips() {
   const total = clips.reduce((a, c) => a + (c.end - c.start), 0);
 
   const go = async () => {
+    if (Platform.OS === 'web') { setError(tr('Videos are made in the Mia Studio Android app. In the browser you can write and edit the story.')); return; }
     if (!clips.length) { setError(tr('Add at least one video clip.')); return; }
     setError(null); setStep({ label: tr('Getting ready…'), progress: 0 });
     try {

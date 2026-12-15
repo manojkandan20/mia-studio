@@ -1,5 +1,6 @@
 /** Hindi app text. Keys are the English strings used with t('...'). Missing keys fall back to English. */
 export const hi: Record<string, string> = {
+  "Videos are made in the Mia Studio Android app. In the browser you can write and edit the story.": "वीडियो Mia Studio के Android ऐप में बनते हैं। ब्राउज़र में आप कहानी लिख और बदल सकते हैं।",
   "The AI writer could not be reached, so a simpler built-in writer was used. Check the lines before making the video. For stories that always follow your idea, add a free Google Gemini key in Settings > Advanced.": "AI लेखक से संपर्क नहीं हो सका, इसलिए आसान बिल्ट-इन लेखक का इस्तेमाल हुआ। वीडियो बनाने से पहले लाइनें जाँच लें। आपके आइडिया पर ही कहानी पाने के लिए सेटिंग > उन्नत में मुफ़्त Google Gemini key डालें।",
   "2 videos with AI pictures are free every day. After that, watch a short ad to unlock more.": "AI तस्वीरों वाले 2 वीडियो हर दिन मुफ़्त हैं। उसके बाद और बनाने के लिए एक छोटा विज्ञापन देखें।",
   "A topic": "एक विषय",
