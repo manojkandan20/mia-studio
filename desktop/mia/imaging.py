@@ -48,35 +48,125 @@ def save_png(img: skia.Image, path: str):
     img.save(path, skia.kPNG)
 
 
-def remove_background(in_path: str, out_path: str, tolerance: int = 42) -> str:
-    """Flood-fills from the border every pixel close to the border colour, feathers the edge and trims."""
+# ------------------------------------------------------------------ cutting puppets out of pictures
+#
+# 1. An AI cut-out model (rembg, runs on this PC, free) when it is installed: clean edges even when
+#    the character and the background have similar colours.
+# 2. Otherwise a colour flood-fill from the border, used only when the border is one plain colour.
+# 3. If neither gives a clean, whole character, the picture becomes a framed "photo puppet", so a
+#    character is never shown torn or half invisible.
+
+_rembg = {'session': None, 'failed': False}
+_rembg_lock = __import__('threading').Lock()
+REMBG_MODEL = os.environ.get('MIA_CUTOUT_MODEL', 'isnet-general-use')
+
+
+def _rembg_cut(im: Image.Image):
+    if _rembg['failed']:
+        return None
+    try:
+        with _rembg_lock:
+            from rembg import new_session, remove
+            if _rembg['session'] is None:
+                _rembg['session'] = new_session(REMBG_MODEL)
+            return remove(im, session=_rembg['session']).convert('RGBA')
+    except Exception:  # noqa: BLE001 - not installed / no model: use the simple method
+        _rembg['failed'] = True
+        return None
+
+
+def _hide_watermark(im: Image.Image) -> Image.Image:
+    """The free AI picture service writes a small name in the bottom-right corner: paint it over."""
+    a = np.asarray(im.convert('RGB')).copy()
+    h, w = a.shape[:2]
+    y0, x0 = int(h * 0.94), int(w * 0.62)
+    ref = np.median(np.concatenate([a[y0 - 4:y0, x0:].reshape(-1, 3), a[y0:, x0 - 4:x0].reshape(-1, 3)]), axis=0)
+    a[y0:, x0:] = ref.astype(np.uint8)
+    return Image.fromarray(a, 'RGB')
+
+
+def _clean_alpha(alpha: np.ndarray) -> np.ndarray | None:
+    """Fills holes, drops specks, and says whether the result is a whole character."""
     from scipy import ndimage
-    im = np.asarray(Image.open(in_path).convert('RGBA')).copy()
-    h, w = im.shape[:2]
-    rgbv = im[:, :, :3].astype(np.int32)
+    solid = alpha > 128
+    frac = solid.mean()
+    if frac < 0.06 or frac > 0.93:
+        return None
+    labels, n = ndimage.label(solid)
+    if n == 0:
+        return None
+    sizes = ndimage.sum(solid, labels, range(1, n + 1))
+    keep = np.isin(labels, [i + 1 for i, sz in enumerate(sizes) if sz >= sizes.max() * 0.04])
+    filled = ndimage.binary_fill_holes(keep)
+    out = alpha.astype(np.float32)
+    out[~ndimage.binary_dilation(keep, iterations=2)] = 0        # specks away from the character
+    out[filled & ~keep] = 255                                    # holes inside the character
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def _flood_cut(im: Image.Image, tolerance: int = 42):
+    from scipy import ndimage
+    a = np.asarray(im.convert('RGBA')).copy()
+    rgbv = a[:, :, :3].astype(np.int32)
     border = np.concatenate([rgbv[0, ::4], rgbv[-1, ::4], rgbv[::4, 0], rgbv[::4, -1]])
+    if border.std(axis=0).max() > 22:      # the photo has a real scene behind: no plain background to remove
+        return None
     ref = np.median(border, axis=0)
     near = np.abs(rgbv - ref).sum(axis=2) < tolerance * 3 / 2
     labels, _ = ndimage.label(near)
     edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
-    edge = edge[edge > 0]
-    bg = np.isin(labels, edge)
-    alpha = im[:, :, 3].astype(np.int32)
-    alpha[bg] = 0
-    # soften pixels touching the background
-    n = np.zeros((h, w), np.int32)
-    n[:, 1:] += bg[:, :-1]; n[:, :-1] += bg[:, 1:]; n[1:, :] += bg[:-1, :]; n[:-1, :] += bg[1:, :]
-    soft = (~bg) & (n > 0)
-    alpha[soft] = 255 - n[soft] * 50
-    im[:, :, 3] = np.clip(alpha, 0, 255).astype(np.uint8)
-    fg = np.argwhere(~bg)
-    out = Image.fromarray(im, 'RGBA')
-    if len(fg):
-        (y0, x0), (y1, x1) = fg.min(0), fg.max(0)
-        if x1 > x0 and y1 > y0:
-            out = out.crop((int(x0), int(y0), int(x1) + 1, int(y1) + 1))
+    bg = np.isin(labels, edge[edge > 0])
+    alpha = np.where(bg, 0, 255).astype(np.uint8)
+    alpha = ndimage.uniform_filter(alpha.astype(np.float32), 3).astype(np.uint8)   # soft edge
+    a[:, :, 3] = np.minimum(a[:, :, 3], alpha)
+    return Image.fromarray(a, 'RGBA')
+
+
+def _photo_card(im: Image.Image) -> Image.Image:
+    """A framed photo with a white border, rounded corners and a soft shadow."""
+    from PIL import ImageDraw, ImageFilter
+    im = im.convert('RGB')
+    k = min(1.0, 900 / max(im.size))
+    im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+    b = max(10, int(min(im.size) * 0.04)); r = b * 2; sh = b
+    W, H = im.width + 2 * b, im.height + 2 * b
+    out = Image.new('RGBA', (W + sh * 2, H + sh * 2), (0, 0, 0, 0))
+    shadow = Image.new('L', out.size, 0)
+    ImageDraw.Draw(shadow).rounded_rectangle((sh + 4, sh + 8, sh + W + 4, sh + H + 8), r, fill=110)
+    out.putalpha(shadow.filter(ImageFilter.GaussianBlur(sh / 2)))
+    card = Image.new('RGBA', (W, H), (255, 255, 255, 255))
+    card.paste(im, (b, b))
+    mask = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), r, fill=255)
+    out.paste(card, (sh, sh), mask)
+    return out
+
+
+def remove_background(in_path: str, out_path: str, tolerance: int = 42) -> str:
+    src = Image.open(in_path)
+    src.load()
+    if src.mode in ('RGBA', 'LA') and np.asarray(src.convert('RGBA'))[:, :, 3].min() < 10:
+        cut = src.convert('RGBA')       # already see-through (a ready-made puppet picture)
+    else:
+        im = src.convert('RGB')
+        if os.path.basename(in_path).startswith('raw_'):
+            im = _hide_watermark(im)
+        cut = _rembg_cut(im)
+        if cut is not None:
+            alpha = _clean_alpha(np.asarray(cut)[:, :, 3])
+            cut = None if alpha is None else Image.fromarray(np.dstack([np.asarray(cut)[:, :, :3], alpha]), 'RGBA')
+        if cut is None:
+            f = _flood_cut(im, tolerance)
+            if f is not None:
+                alpha = _clean_alpha(np.asarray(f)[:, :, 3])
+                cut = None if alpha is None else Image.fromarray(np.dstack([np.asarray(f)[:, :, :3], alpha]), 'RGBA')
+        if cut is None:
+            cut = _photo_card(im)
+    box = cut.getchannel('A').point(lambda v: 255 if v > 8 else 0).getbbox()
+    if box:
+        cut = cut.crop(box)
     os.makedirs(os.path.dirname(out_path) or '.', exist_ok=True)
-    out.save(out_path)
+    cut.save(out_path)
     return out_path
 
 

@@ -41,7 +41,7 @@ export async function characterPicture(look: string, s: Settings, id: string): P
   const raw = await aiImage(prompt, 640, 896, s, `raw_${id}`);
   if (!raw) return null;
   try {
-    const out = newFilePath('work', `char_${id}_${Date.now()}.png`);
+    const out = newFilePath('work', `puppet2_char_${id}_${Date.now()}.png`);
     return fromEngine(await PuppetRenderer.removeBackground(enginePath(raw), enginePath(out)));
   } catch {
     return null;

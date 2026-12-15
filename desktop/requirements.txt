@@ -4,3 +4,4 @@ numpy>=1.26
 pillow>=10
 scipy>=1.11
 imageio-ffmpeg>=0.5
+rembg[cpu]>=2.0.50

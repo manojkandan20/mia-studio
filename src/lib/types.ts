@@ -26,6 +26,8 @@ export type StoryCharacter = {
   voice: Voice;
   /** filled in later: transparent PNG path on the phone */
   image?: string;
+  /** the creator's own photo, before the puppet was cut out of it */
+  photo?: string;
   scale?: number;
 };
 

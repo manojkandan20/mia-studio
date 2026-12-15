@@ -20,19 +20,38 @@ object Imaging {
   }
 
   /**
-   * Makes the background of an AI picture transparent: flood-fills from the border every pixel
-   * close to the border colour (works for "plain white / plain colour background" prompts),
-   * feathers the edge and trims to the character.
+   * Cuts a character out of a picture. Uses a colour flood-fill from the border, but only when the
+   * border is one plain colour and the result is a whole character; otherwise the picture becomes a
+   * framed "photo puppet", so a character is never shown torn or half invisible.
    */
   fun removeBackground(inPath: String, outPath: String, tolerance: Int = 42): String {
     val opts = BitmapFactory.Options().apply { inMutable = true }
-    val src = BitmapFactory.decodeFile(inPath, opts) ?: throw IllegalArgumentException("Cannot read image")
+    var src = BitmapFactory.decodeFile(inPath, opts) ?: throw IllegalArgumentException("Cannot read image")
+    val maxSide = 1400
+    if (max(src.width, src.height) > maxSide) {
+      val k = maxSide / max(src.width, src.height).toFloat()
+      src = Bitmap.createScaledBitmap(src, (src.width * k).toInt().coerceAtLeast(1), (src.height * k).toInt().coerceAtLeast(1), true)
+    }
     val w = src.width; val h = src.height
     val px = IntArray(w * h); src.getPixels(px, 0, w, 0, 0, w, h)
-    // reference colour = median-ish of border pixels
+    // already see-through (a ready-made puppet picture): keep it as it is
+    if (src.hasAlpha() && px.any { Color.alpha(it) < 10 }) { savePng(src, outPath); return outPath }
+    // the free AI picture service writes a small name in the bottom-right corner: paint it over
+    if (File(inPath).name.startsWith("raw_")) {
+      val y0 = (h * 0.94f).toInt(); val x0 = (w * 0.62f).toInt()
+      val ref = px[(y0 - 2).coerceAtLeast(0) * w + (x0 - 2).coerceAtLeast(0)]
+      for (y in y0 until h) for (x in x0 until w) px[y * w + x] = ref
+    }
     val border = ArrayList<Int>()
     for (x in 0 until w step 4) { border.add(px[x]); border.add(px[(h - 1) * w + x]) }
     for (y in 0 until h step 4) { border.add(px[y * w]); border.add(px[y * w + w - 1]) }
+    fun spread(f: (Int) -> Int): Double {
+      val v = border.map(f); val m = v.average()
+      return kotlin.math.sqrt(v.sumOf { (it - m) * (it - m) } / v.size)
+    }
+    if (maxOf(spread { Color.red(it) }, spread { Color.green(it) }, spread { Color.blue(it) }) > 22) {
+      savePng(photoCard(src), outPath); return outPath     // a real scene behind: nothing plain to remove
+    }
     val rs = border.map { Color.red(it) }.sorted(); val gs = border.map { Color.green(it) }.sorted(); val bs = border.map { Color.blue(it) }.sorted()
     val rr = rs[rs.size / 2]; val rg = gs[gs.size / 2]; val rb = bs[bs.size / 2]
     fun near(c: Int) = abs(Color.red(c) - rr) + abs(Color.green(c) - rg) + abs(Color.blue(c) - rb) < tolerance * 3 / 2
@@ -45,21 +64,40 @@ object Imaging {
       val i = stack[--sp]; val x = i % w; val y = i / w
       if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (y > 0) push(i - w); if (y < h - 1) push(i + w)
     }
+    val fg = bg.count { !it } / (w * h).toFloat()
+    if (fg < 0.06f || fg > 0.93f) { savePng(photoCard(src), outPath); return outPath }   // not a whole character
     var minX = w; var minY = h; var maxX = 0; var maxY = 0
     for (y in 0 until h) for (x in 0 until w) {
       val i = y * w + x
       if (bg[i]) { px[i] = 0; continue }
-      // soften pixels touching the background
       var n = 0
       if (x > 0 && bg[i - 1]) n++; if (x < w - 1 && bg[i + 1]) n++; if (y > 0 && bg[i - w]) n++; if (y < h - 1 && bg[i + w]) n++
       if (n > 0) px[i] = (px[i] and 0x00FFFFFF) or ((255 - n * 50) shl 24)
       minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
     }
-    if (maxX <= minX || maxY <= minY) { savePng(src, outPath); return outPath }
+    if (maxX <= minX || maxY <= minY) { savePng(photoCard(src), outPath); return outPath }
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); out.setPixels(px, 0, w, 0, 0, w, h)
-    val trimmed = Bitmap.createBitmap(out, minX, minY, maxX - minX + 1, maxY - minY + 1)
-    savePng(trimmed, outPath)
+    savePng(Bitmap.createBitmap(out, minX, minY, maxX - minX + 1, maxY - minY + 1), outPath)
     return outPath
+  }
+
+  /** A framed photo: white border, rounded corners and a soft shadow. */
+  private fun photoCard(photo: Bitmap): Bitmap {
+    val k = min(1f, 900f / max(photo.width, photo.height))
+    val im = if (k < 1f) Bitmap.createScaledBitmap(photo, (photo.width * k).toInt().coerceAtLeast(1), (photo.height * k).toInt().coerceAtLeast(1), true) else photo
+    val b = max(10f, min(im.width, im.height) * 0.04f); val r = b * 2; val sh = b
+    val cw = im.width + 2 * b; val ch = im.height + 2 * b
+    val out = Bitmap.createBitmap((cw + sh * 2).toInt(), (ch + sh * 2).toInt(), Bitmap.Config.ARGB_8888)
+    val c = Canvas(out)
+    val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 0, 0, 0); maskFilter = android.graphics.BlurMaskFilter(sh / 2, android.graphics.BlurMaskFilter.Blur.NORMAL) }
+    c.drawRoundRect(RectF(sh + 4, sh + 8, sh + cw + 4, sh + ch + 8), r, r, shadow)
+    c.drawRoundRect(RectF(sh, sh, sh + cw, sh + ch), r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+    val save = c.save()
+    val clip = Path().apply { addRoundRect(RectF(sh + b, sh + b, sh + b + im.width, sh + b + im.height), r * 0.6f, r * 0.6f, Path.Direction.CW) }
+    c.clipPath(clip)
+    c.drawBitmap(im, sh + b, sh + b, Paint(Paint.FILTER_BITMAP_FLAG))
+    c.restoreToCount(save)
+    return out
   }
 
   /** Simple built-in cartoon animals (used offline or when no picture can be made). */

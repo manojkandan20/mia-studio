@@ -2,6 +2,7 @@ import { Asset } from 'expo-asset';
 import PuppetRenderer from '@modules/puppet-renderer';
 import { afterExportAd } from './ads';
 import { writeFaceless } from './faceless';
+import { isDesktop } from './desktop';
 import { aiImage, characterPicture } from './images';
 import { deleteFile, enginePath, fromEngine, getProject, hasFile, newFilePath, newId, saveProject } from './projects';
 import type { Settings } from './settings';
@@ -67,28 +68,39 @@ export async function createClipsDraft(clips: ClipItem[], opts: { title: string;
 
 // ---------------------------------------------------------------- pictures
 
+/** Cut-outs made by the new method carry this mark; older ones (often torn) are made again. */
+const CUT = 'puppet2_';
+const oldAiPicture = (uri: string) => /(^|[/\\])(char|cutout)_/.test(uri) && !uri.includes(CUT);
+
+async function drawn(c: Story['characters'][number]) {
+  const out = newFilePath('work', `critter_${c.id}_${Date.now()}.png`);
+  return fromEngine(await PuppetRenderer.drawCritter(c.builtin ?? 'bear', c.color ?? '#F4A261', enginePath(out)));
+}
+
 async function prepareCharacters(story: Story, s: Settings, onStep: (l: string) => void) {
   for (const c of story.characters) {
-    // the creator's own photo: cut the puppet out of its background once
-    if (c.image && c.id.startsWith('custom') && !c.image.includes('cutout_')) {
+    // the creator's own photo: cut the puppet out of its background once (the photo is kept)
+    if (c.id.startsWith('custom') && (c.photo || c.image)) {
+      const photo = c.photo ?? c.image!;
+      if (c.image && c.image.includes(CUT) && hasFile(c.image)) continue;
+      c.photo = photo;
       onStep(`Cutting out ${c.name}…`);
       try {
-        const out = newFilePath('work', `cutout_${c.id}_${Date.now()}.png`);
-        c.image = fromEngine(await PuppetRenderer.removeBackground(enginePath(c.image), enginePath(out)));
-      } catch {}
+        const out = newFilePath('work', `${CUT}${c.id}_${Date.now()}.png`);
+        c.image = fromEngine(await PuppetRenderer.removeBackground(enginePath(photo), enginePath(out)));
+      } catch { c.image = photo; }
       continue;
     }
-    if (c.image) continue;
+    if (c.image && !oldAiPicture(c.image) && hasFile(c.image)) continue;
+    c.image = undefined;
     if (bundled[c.id]) { c.image = await bundledPath(c.id); continue; }
     onStep(`Drawing ${c.name}…`);
-    const img = await characterPicture(c.look, s, c.id);
+    // Phone: animals are drawn by the app (always clean). The PC has an AI cut-out model, so it can
+    // use AI pictures; anywhere the picture fails, the drawn animal is used.
+    if (c.builtin && !isDesktop) { c.image = await drawn(c); continue; }
+    const img = await characterPicture(c.look, s, c.id).catch(() => null);
     if (img) { c.image = img; continue; }
-    if (c.builtin) {
-      const out = newFilePath('work', `critter_${c.id}_${Date.now()}.png`);
-      c.image = fromEngine(await PuppetRenderer.drawCritter(c.builtin, c.color ?? '#F4A261', enginePath(out)));
-    } else {
-      c.image = await bundledPath(/girl|she|her|लड़की/i.test(c.look) ? 'mia' : 'arjun');
-    }
+    c.image = c.builtin ? await drawn(c) : await bundledPath(/girl|she|her|लड़की/i.test(c.look) ? 'mia' : 'arjun');
   }
 }
 
