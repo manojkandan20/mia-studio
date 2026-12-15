@@ -49,3 +49,6 @@ build.log
 build-preview/
 research_notes/
 reports/
+
+# desktop app
+desktop/**/__pycache__/

@@ -1,10 +1,11 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { KeepAwake } from '@/components/KeepAwake';
 import { Button, Card, Choice, Field, Icon, Notice, Progress, Screen, Section, T } from '@/components/ui';
 import { freeAiLeft, showRewarded, consumeFreeAi } from '@/lib/ads';
 import { ask } from '@/lib/dialog';
+import { canMakeVideos } from '@/lib/desktop';
 import { useT } from '@/lib/i18n';
 import { cancelRender, makeVideo, type Step } from '@/lib/pipeline';
 import { deleteProject, getProject, saveProject } from '@/lib/projects';
@@ -49,7 +50,7 @@ export default function ProjectScreen() {
   const lines = story?.scenes.reduce((a, sc) => a + sc.beats.length, 0) ?? 0;
 
   const make = async () => {
-    if (Platform.OS === 'web') { setError(tr('Videos are made in the Mia Studio Android app. In the browser you can write and edit the story.')); return; }
+    if (!canMakeVideos) { setError(tr('Videos are made in the Mia Studio Android app. In the browser you can write and edit the story.')); return; }
     if (saveTimer.current) { clearTimeout(saveTimer.current); await saveProject(p); }
     if (needsAiPictures(p)) {
       if ((await freeAiLeft()) > 0) await consumeFreeAi();
@@ -106,7 +107,7 @@ export default function ProjectScreen() {
     <Screen>
       <Stack.Screen options={{ title: p.mode === 'faceless' ? tr('Script') : tr('Story') }} />
       {p.error && <Notice icon="alert-circle-outline">{tr(p.error)}</Notice>}
-      {error && <Notice icon="alert-circle-outline">{Platform.OS === 'web' ? error : tr('The video could not be made: {msg}', { msg: error })}</Notice>}
+      {error && <Notice icon="alert-circle-outline">{!canMakeVideos ? error : tr('The video could not be made: {msg}', { msg: error })}</Notice>}
 
       <Field label={tr('Title')} value={p.title} onChangeText={(v) => edit((d) => { d.title = v; if (d.story) d.story.title = v; })} />
 

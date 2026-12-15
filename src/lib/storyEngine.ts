@@ -531,8 +531,17 @@ export function writeWithEngine(req: PuppetRequest, part = 0, parts = 1, minutes
   const plot: Plot = part === 0 ? detected : order.find((p) => p !== detected && !previousPlots.includes(p)) ?? 'adventure';
 
   // cast
-  const found: Animal[] = ANIMALS.filter(([re]) => re.test(idea)).map(([, a]) => a);
-  const given = [...idea.matchAll(/\b(?:called|named)\s+([A-Z][\p{L}]+)/gu)].map((m) => m[1]);
+  // animals in the order the idea mentions them, and each "called X" name given to the animal just before it
+  const hits = ANIMALS.map(([re, a]) => ({ a, i: idea.search(re) })).filter((h) => h.i >= 0).sort((x, y) => x.i - y.i);
+  const found: Animal[] = hits.map((h) => h.a);
+  const names = [...idea.matchAll(/\b(?:called|named)\s+([A-Z][\p{L}]+)/gu)].map((m) => ({ name: m[1], i: m.index ?? 0 }));
+  const given: (string | undefined)[] = hits.map(() => undefined);
+  for (const n of names) {
+    let k = -1;
+    hits.forEach((h, j) => { if (h.i < n.i) k = j; });
+    if (k < 0 || given[k]) k = given.findIndex((g) => !g);
+    if (k >= 0) given[k] = n.name; else given.push(n.name);
+  }
   const pool = [...found, ...SPARE.filter((a) => !found.some((f) => f.kind === a.kind))];
   const used = new Set<string>();
   const animalCast = (a: Animal, name?: string): Cast => {

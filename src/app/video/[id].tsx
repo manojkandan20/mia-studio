@@ -5,6 +5,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { useCallback, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { Button, Card, Chip, Icon, type IconName, Notice, Screen, Section, T, Toggle } from '@/components/ui';
+import { isDesktop, revealFile } from '@/lib/desktop';
 import { ask } from '@/lib/dialog';
 import { useT } from '@/lib/i18n';
 import { writeMeta, type Meta } from '@/lib/meta';
@@ -50,11 +51,16 @@ export default function VideoScreen() {
       const r = await shareTo(p, target);
       setNote(r === 'not_installed'
         ? tr('{app} is not installed on this phone. Use "More apps" instead.', { app: target.label })
-        : tr('Title and description are copied. Paste them in {app}.', { app: target.label }));
+        : isDesktop
+          ? (target.id === 'more'
+            ? tr('Your video is shown in File Explorer. Title and description are copied.')
+            : tr('{app} opened in your browser and your video is shown in File Explorer. Drag the video into {app}, then paste the title and description (they are copied).', { app: target.label }))
+          : tr('Title and description are copied. Paste them in {app}.', { app: target.label }));
     } catch (e) { setNote((e as Error).message); }
   };
 
   const save = async () => {
+    if (isDesktop) { await revealFile(p.file).catch((e) => setNote((e as Error).message)); return; }
     try {
       const perm = await Media.requestPermissionsAsync(true);
       if (!perm.granted) { setNote(tr('Allow access to photos and videos to save to the gallery.')); return; }
@@ -82,14 +88,14 @@ export default function VideoScreen() {
     { text: tr('Wrong or harmful'), onPress: () => reportContent(p, 'wrong or harmful', s).then((r) => r === 'sent' && setNote(tr('Thank you. We will look at it.'))) },
   ]);
 
-  const remove = () => ask(tr('Delete this video?'), tr('The video and its script are removed from this phone.'), [
+  const remove = () => ask(tr('Delete this video?'), isDesktop ? tr('The video and its script are removed from this computer.') : tr('The video and its script are removed from this phone.'), [
     { text: tr('Cancel'), style: 'cancel' },
     { text: tr('Delete'), style: 'destructive', onPress: async () => { await deleteProject(p.id); router.back(); } },
   ]);
 
   return (
     <Screen>
-      {Platform.OS !== 'web' && <Player uri={p.file} wide={p.aspect === '16:9'} />}
+      {(Platform.OS !== 'web' || isDesktop) && <Player uri={p.file} wide={p.aspect === '16:9'} />}
       <T kind="title" style={{ marginTop: sp.m }}>{p.title}</T>
       {note && <View style={{ marginTop: sp.s }}><Notice tone="teal" icon="check-circle-outline">{note}</Notice></View>}
 
@@ -118,8 +124,10 @@ export default function VideoScreen() {
             </Pressable>
           ))}
         </View>
-        <T kind="small" style={{ marginTop: sp.s }}>{tr('The app opens with your video. Title and description are copied, ready to paste.')}</T>
-        <Button kind="secondary" icon="download" title={tr('Save to gallery')} onPress={save} />
+        <T kind="small" style={{ marginTop: sp.s }}>{isDesktop
+          ? tr('The site opens in your browser and the video is shown in File Explorer. Title and description are copied, ready to paste.')
+          : tr('The app opens with your video. Title and description are copied, ready to paste.')}</T>
+        <Button kind="secondary" icon={isDesktop ? 'folder-open-outline' : 'download'} title={isDesktop ? tr('Show in folder') : tr('Save to gallery')} onPress={save} />
       </Section>
 
       <Section title={tr('Title, description and hashtags')}>

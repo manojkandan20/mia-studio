@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 import { Button, Card, Choice, Field, Icon, Notice, Progress, Screen, T } from '@/components/ui';
+import { keepFile } from '@/lib/desktop';
 import { useT } from '@/lib/i18n';
 import { createFacelessDraft } from '@/lib/pipeline';
 import { useSettings } from '@/lib/settings';
@@ -28,7 +29,9 @@ export default function CreateFaceless() {
 
   const pick = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 30, quality: 0.9 });
-    if (!r.canceled) setPhotos((p) => [...p, ...r.assets.map((a) => a.uri)].slice(0, 30));
+    if (r.canceled) return;
+    const kept = await Promise.all(r.assets.map((a, i) => keepFile(a.uri, `photo${i + 1}`)));
+    setPhotos((p) => [...p, ...kept].slice(0, 30));
   };
 
   const go = async () => {

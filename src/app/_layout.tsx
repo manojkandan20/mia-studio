@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { startAds } from '@/lib/ads';
+import { startHeartbeat } from '@/lib/desktop';
 import { useT } from '@/lib/i18n';
 import { SettingsProvider } from '@/lib/settings';
 import { useTheme } from '@/lib/theme';
@@ -10,7 +11,7 @@ import { useTheme } from '@/lib/theme';
 function Root() {
   const t = useTheme();
   const tr = useT();
-  useEffect(() => { if (Platform.OS === 'android') startAds(); }, []);
+  useEffect(() => { if (Platform.OS === 'android') startAds(); startHeartbeat(); }, []);
   return (
     <>
       <StatusBar style={t.dark ? 'light' : 'dark'} />

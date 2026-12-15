@@ -63,6 +63,7 @@ class Faceless(private val W: Int, private val H: Int) {
    */
   fun draw(c: Canvas, cur: Bitmap?, prev: Bitmap?, beatIndex: Int, lt: Float, dur: Float, t: Float) {
     val k = (lt / max(dur, 0.5f)).coerceIn(0f, 1f)
+    c.drawColor(Color.BLACK)   // pictures with see-through parts must not show the last frame
     if (cur != null) picture(c, cur, k, beatIndex, 255) else fallback(c, beatIndex, t)
     val fade = 0.45f
     if (lt < fade && beatIndex > 0) {

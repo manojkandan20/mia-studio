@@ -1,5 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
+import { desk, isDesktop } from './desktop';
 import type { Project } from './types';
 
 /** Projects list storage: a JSON file on the phone, localStorage in the browser version. */
@@ -16,6 +17,34 @@ async function writeDb(raw: string) {
   await f.write(raw);
 }
 const fileExists = (uri: string) => (Platform.OS === 'web' ? true : new File(uri).exists);
+
+type Folder = 'videos' | 'work' | 'media';
+/**
+ * A new file's address. Phone: a file:// uri in the app's folders. Desktop app: /files/<folder>/<name>
+ * (the PC program keeps videos in Videos\Mia Studio).
+ */
+export function newFilePath(folder: Folder, name: string): string {
+  if (Platform.OS === 'web') return `/files/${folder}/${encodeURIComponent(name)}`;
+  const dir = folder === 'videos' ? videosDir() : folder === 'media' ? mediaDir() : workDir();
+  return new File(dir, name).uri;
+}
+/** Address -> what the video engine takes (a plain path on the phone). */
+export const enginePath = (uri: string) => (Platform.OS === 'web' ? uri : uri.replace('file://', ''));
+/** What the video engine returns -> address. */
+export const fromEngine = (path: string) => (Platform.OS === 'web' || path.startsWith('file:') ? path : 'file://' + path);
+
+export function hasFile(uri: string | undefined): boolean {
+  if (!uri) return false;
+  if (uri.startsWith('content:') || /^(https?:|data:|blob:|\/)/.test(uri)) return true;
+  try { return new File(uri).exists; } catch { return false; }
+}
+
+export async function deleteFile(uri: string | undefined) {
+  if (!uri) return;
+  if (isDesktop) { if (uri.startsWith('/files/')) await desk('delete', { ref: uri }).catch(() => {}); return; }
+  if (Platform.OS === 'web') return;
+  try { const f = new File(uri); if (f.exists) f.delete(); } catch {}
+}
 
 const dbFile = () => new File(Paths.document, 'projects.json');
 
@@ -85,11 +114,7 @@ export async function getProject(id: string) {
 export async function deleteProject(id: string) {
   const list = await listProjects();
   const p = list.find((x) => x.id === id);
-  for (const uri of [p?.file, p?.thumbnail]) {
-    if (!uri) continue;
-    if (Platform.OS === 'web') continue;
-    try { const f = new File(uri); if (f.exists) f.delete(); } catch {}
-  }
+  for (const uri of [p?.file, p?.thumbnail]) await deleteFile(uri);
   await writeAll(list.filter((x) => x.id !== id));
 }
 

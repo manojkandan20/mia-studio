@@ -1,0 +1,6 @@
+skia-python>=144
+edge-tts>=7
+numpy>=1.26
+pillow>=10
+scipy>=1.11
+imageio-ffmpeg>=0.5

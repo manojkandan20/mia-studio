@@ -249,5 +249,11 @@ export const hi: Record<string, string> = {
   "The tortoise and the rabbit race again": "कछुए और खरगोश की फिर से दौड़",
   "Arjun is scared of the dark, and an owl helps him": "Arjun को अँधेरे से डर लगता है, और एक उल्लू उसकी मदद करता है",
   "Mia learns why we should not waste water": "Mia सीखती है कि पानी क्यों नहीं बर्बाद करना चाहिए",
-  "Counting animals on Grandpa's farm": "दादाजी के खेत पर जानवरों की गिनती"
+  "Counting animals on Grandpa's farm": "दादाजी के खेत पर जानवरों की गिनती",
+  "Show in folder": "फ़ोल्डर में दिखाएँ",
+  "Saved in your Videos folder (Mia Studio > thumbnails). In YouTube Studio, choose \"Upload thumbnail\".": "आपके Videos फ़ोल्डर (Mia Studio > thumbnails) में सेव हो गया। YouTube Studio में \"Upload thumbnail\" चुनें।",
+  "Your video is shown in File Explorer. Title and description are copied.": "आपका वीडियो File Explorer में दिख रहा है। टाइटल और डिस्क्रिप्शन कॉपी हो गए हैं।",
+  "{app} opened in your browser and your video is shown in File Explorer. Drag the video into {app}, then paste the title and description (they are copied).": "{app} आपके ब्राउज़र में खुल गया है और आपका वीडियो File Explorer में दिख रहा है। वीडियो को {app} में खींचकर डालें, फिर टाइटल और डिस्क्रिप्शन पेस्ट करें (वे कॉपी हो चुके हैं)।",
+  "The site opens in your browser and the video is shown in File Explorer. Title and description are copied, ready to paste.": "साइट आपके ब्राउज़र में खुलेगी और वीडियो File Explorer में दिखेगा। टाइटल और डिस्क्रिप्शन कॉपी हो जाते हैं, पेस्ट करने के लिए तैयार।",
+  "The video and its script are removed from this computer.": "वीडियो और उसकी स्क्रिप्ट इस कंप्यूटर से हटा दी जाएगी।"
 };

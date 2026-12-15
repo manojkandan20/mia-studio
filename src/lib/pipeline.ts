@@ -1,10 +1,9 @@
 import { Asset } from 'expo-asset';
-import { File } from 'expo-file-system';
 import PuppetRenderer from '@modules/puppet-renderer';
 import { afterExportAd } from './ads';
 import { writeFaceless } from './faceless';
 import { aiImage, characterPicture } from './images';
-import { getProject, newId, saveProject, videosDir, workDir } from './projects';
+import { deleteFile, enginePath, fromEngine, getProject, hasFile, newFilePath, newId, saveProject } from './projects';
 import type { Settings } from './settings';
 import { HOSTS, writePuppetShow } from './story';
 import { aspectSize, ttsLocale, type ClipItem, type FacelessRequest, type Project, type PuppetRequest, type Story } from './types';
@@ -74,8 +73,8 @@ async function prepareCharacters(story: Story, s: Settings, onStep: (l: string) 
     if (c.image && c.id.startsWith('custom') && !c.image.includes('cutout_')) {
       onStep(`Cutting out ${c.name}…`);
       try {
-        const out = new File(workDir(), `cutout_${c.id}_${Date.now()}.png`);
-        c.image = 'file://' + (await PuppetRenderer.removeBackground(c.image, out.uri));
+        const out = newFilePath('work', `cutout_${c.id}_${Date.now()}.png`);
+        c.image = fromEngine(await PuppetRenderer.removeBackground(enginePath(c.image), enginePath(out)));
       } catch {}
       continue;
     }
@@ -85,8 +84,8 @@ async function prepareCharacters(story: Story, s: Settings, onStep: (l: string) 
     const img = await characterPicture(c.look, s, c.id);
     if (img) { c.image = img; continue; }
     if (c.builtin) {
-      const out = new File(workDir(), `critter_${c.id}.png`);
-      c.image = 'file://' + (await PuppetRenderer.drawCritter(c.builtin, c.color ?? '#F4A261', out.uri));
+      const out = newFilePath('work', `critter_${c.id}_${Date.now()}.png`);
+      c.image = fromEngine(await PuppetRenderer.drawCritter(c.builtin, c.color ?? '#F4A261', enginePath(out)));
     } else {
       c.image = await bundledPath(/girl|she|her|लड़की/i.test(c.look) ? 'mia' : 'arjun');
     }
@@ -98,7 +97,7 @@ async function prepareFacelessPictures(p: Project, s: Settings, onStep: (st: Ste
   const [w, h] = aspectSize(p.aspect, false);
   for (let i = 0; i < beats.length; i++) {
     const b = beats[i];
-    if (b.image && (b.image.startsWith('content:') || new File(b.image).exists)) continue;
+    if (b.image && hasFile(b.image)) continue;
     if (p.visuals === 'photos' && p.photos?.length) { b.image = p.photos[i % p.photos.length]; continue; }
     if (p.visuals === 'ai') {
       onStep({ label: `Creating picture ${i + 1} of ${beats.length}…`, progress: (i / beats.length) * 0.15 });
@@ -109,6 +108,9 @@ async function prepareFacelessPictures(p: Project, s: Settings, onStep: (st: Ste
 }
 
 // ---------------------------------------------------------------- render
+
+/** A readable file name part from the title (desktop users see the files in their Videos folder). */
+const safeName = (t: string) => t.split(' | ')[0].replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'video';
 
 let cancelled = false;
 export function cancelRender() { cancelled = true; PuppetRenderer.cancel(); }
@@ -130,12 +132,12 @@ export async function makeVideo(id: string, s: Settings, onStep: (st: Step) => v
   p.status = 'rendering'; p.error = undefined;
   await saveProject(p);
   const [w, h] = aspectSize(p.aspect, s.hd);
-  const out = new File(videosDir(), `${p.id}_${Date.now()}.mp4`);
+  const out = newFilePath('videos', `${safeName(p.title)}_${p.id}_${Date.now()}.mp4`);
   let base = 0;
   try {
     if (p.mode === 'clips') {
       const spec = {
-        width: w, height: h, fps: 30, output: out.uri.replace('file://', ''), title: p.title, subtitles: s.subtitles,
+        width: w, height: h, fps: 30, output: enginePath(out), title: p.title, subtitles: s.subtitles,
         music: p.music ?? 'none', musicVolume: p.musicVolume ?? 0.6, fit: p.fit ?? 'cover', accent: p.accent ?? '#FFD60A',
         clips: (p.clips ?? []).map((c) => ({ path: c.uri, start: c.start, end: c.end, text: c.text, volume: c.volume })),
       };
@@ -153,7 +155,7 @@ export async function makeVideo(id: string, s: Settings, onStep: (st: Step) => v
       await saveProject(p);   // keep drawn pictures for re-renders
       const hosts = p.mode === 'puppet' && p.useHosts !== false ? HOSTS.map((x) => x.id) : [];
       const spec = {
-        width: w, height: h, fps: p.minutes > 12 ? 20 : 24, output: out.uri.replace('file://', ''), title: p.title,
+        width: w, height: h, fps: p.minutes > 12 ? 20 : 24, output: enginePath(out), title: p.title,
         subtitles: s.subtitles, music: story.music, language: ttsLocale(p.language),
         style: p.mode === 'faceless' ? 'faceless' : 'cartoon',
         captionStyle: p.captionStyle ?? s.captionStyle, accent: p.accent ?? '#FFD60A',
@@ -166,8 +168,8 @@ export async function makeVideo(id: string, s: Settings, onStep: (st: Step) => v
       try { await PuppetRenderer.renderVideo(JSON.stringify(spec)); } finally { sub.remove(); }
     }
     // replace the old video file, if any
-    if (p.file && p.file !== out.uri) { try { const old = new File(p.file); if (old.exists) old.delete(); } catch {} }
-    p.file = out.uri; p.status = 'done'; p.error = undefined;
+    if (p.file && p.file !== out) await deleteFile(p.file);
+    p.file = out; p.status = 'done'; p.error = undefined;
     await saveProject(p);
     afterExportAd();
     return p;

@@ -1,9 +1,11 @@
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Image, Platform, Pressable, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import { KeepAwake } from '@/components/KeepAwake';
 import { Button, Card, Choice, Field, Icon, Notice, Progress, Screen, Section, Stepper, T } from '@/components/ui';
+import PuppetRenderer from '@modules/puppet-renderer';
+import { canMakeVideos, isDesktop, keepFile } from '@/lib/desktop';
 import { useT } from '@/lib/i18n';
 import { cancelRender, createClipsDraft, makeVideo, type Step } from '@/lib/pipeline';
 import { useSettings } from '@/lib/settings';
@@ -28,6 +30,19 @@ export default function CreateClips() {
   const add = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], allowsMultipleSelection: true, selectionLimit: 20, quality: 1 });
     if (r.canceled) return;
+    if (isDesktop) {
+      // copy each clip to the PC, then read its real length and a small preview picture
+      setError(null);
+      for (const [i, a] of r.assets.entries()) {
+        try {
+          const uri = await keepFile(a.uri, `clip${i + 1}`);
+          const d = Math.max(0.5, (await PuppetRenderer.duration(uri).catch(() => 0)) || (a.duration ?? 10000) / 1000);
+          const thumb = await PuppetRenderer.frameAt(uri, Math.min(1, d / 2), `/files/work/clipthumb_${Date.now()}_${i}.jpg`).catch(() => undefined);
+          setClips((c) => [...c, { uri, duration: d, start: 0, end: d, text: '', volume: 1, thumb }]);
+        } catch (e) { setError((e as Error).message); }
+      }
+      return;
+    }
     const items = r.assets.map((a) => {
       const d = Math.max(0.5, (a.duration ?? 10000) / 1000);
       return { uri: a.uri, duration: d, start: 0, end: d, text: '', volume: 1, thumb: a.uri };
@@ -44,7 +59,7 @@ export default function CreateClips() {
   const total = clips.reduce((a, c) => a + (c.end - c.start), 0);
 
   const go = async () => {
-    if (Platform.OS === 'web') { setError(tr('Videos are made in the Mia Studio Android app. In the browser you can write and edit the story.')); return; }
+    if (!canMakeVideos) { setError(tr('Videos are made in the Mia Studio Android app. In the browser you can write and edit the story.')); return; }
     if (!clips.length) { setError(tr('Add at least one video clip.')); return; }
     setError(null); setStep({ label: tr('Getting ready…'), progress: 0 });
     try {

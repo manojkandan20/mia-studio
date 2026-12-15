@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Image, Pressable, View } from 'react-native';
 import { Button, Card, Chip, Choice, Field, Icon, Notice, Progress, Screen, Section, T, Toggle } from '@/components/ui';
+import { keepFile } from '@/lib/desktop';
 import { useT } from '@/lib/i18n';
 import { createPuppetDraft } from '@/lib/pipeline';
 import { useSettings } from '@/lib/settings';
@@ -40,7 +41,8 @@ export default function CreatePuppet() {
   const addCharacter = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
     if (r.canceled || !r.assets[0]) return;
-    setOwn((o) => [...o, { name: `${tr('Friend')} ${o.length + 1}`, image: r.assets[0].uri }]);
+    const image = await keepFile(r.assets[0].uri, 'puppet');
+    setOwn((o) => [...o, { name: `${tr('Friend')} ${o.length + 1}`, image }]);
   };
 
   const go = async () => {

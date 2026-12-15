@@ -1,4 +1,3 @@
-import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as Media from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
@@ -8,7 +7,8 @@ import { Image, Pressable, ScrollView, View } from 'react-native';
 import PuppetRenderer from '@modules/puppet-renderer';
 import { Button, Choice, Field, Notice, Screen, Section, T, Toggle } from '@/components/ui';
 import { useT } from '@/lib/i18n';
-import { getProject, mediaDir, saveProject } from '@/lib/projects';
+import { isDesktop, keepFile, revealFile } from '@/lib/desktop';
+import { deleteFile, enginePath, fromEngine, getProject, newFilePath, saveProject } from '@/lib/projects';
 import { sp, useTheme } from '@/lib/theme';
 import type { Project } from '@/lib/types';
 
@@ -38,8 +38,8 @@ export default function ThumbnailScreen() {
       const out: string[] = [];
       for (const f of [0.12, 0.3, 0.5, 0.7, 0.88]) {
         try {
-          const path = new File(mediaDir(), `frame_${x.id}_${Math.round(f * 100)}.jpg`).uri.replace('file://', '');
-          out.push('file://' + (await PuppetRenderer.frameAt(x.file, dur * f, path)) + `?v=${Date.now()}`);
+          const path = enginePath(newFilePath('media', `frame_${x.id}_${Math.round(f * 100)}.jpg`));
+          out.push(fromEngine(await PuppetRenderer.frameAt(x.file, dur * f, path)) + `?v=${Date.now()}`);
           setFrames([...out]);
         } catch {}
       }
@@ -49,19 +49,21 @@ export default function ThumbnailScreen() {
 
   const pickPhoto = async () => {
     const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
-    if (!r.canceled && r.assets[0]) { setImage(r.assets[0].uri); setFrames((f) => [r.assets[0].uri, ...f]); }
+    if (r.canceled || !r.assets[0]) return;
+    const uri = await keepFile(r.assets[0].uri, 'photo');
+    setImage(uri); setFrames((f) => [uri, ...f]);
   };
 
   const make = async () => {
     if (!p || !image) return;
     setBusy(true); setNote(null);
     try {
-      const out = new File(mediaDir(), `thumb_${p.id}_${Date.now()}.jpg`).uri.replace('file://', '');
+      const out = enginePath(newFilePath('media', `thumb_${p.id}_${Date.now()}.jpg`));
       const path = await PuppetRenderer.makeThumbnail(JSON.stringify({
         image: image.split('?')[0], output: out, width: 1280, height: 720, text, accent, layout, badge: badge ? tr('NEW') : '',
       }));
-      const uri = 'file://' + path;
-      if (p.thumbnail) { try { const old = new File(p.thumbnail); if (old.exists) old.delete(); } catch {} }
+      const uri = fromEngine(path);
+      if (p.thumbnail) await deleteFile(p.thumbnail);
       const d = { ...p, thumbnail: uri };
       await saveProject(d); setP(d); setResult(uri);
     } catch (e) { setNote((e as Error).message); } finally { setBusy(false); }
@@ -69,6 +71,7 @@ export default function ThumbnailScreen() {
 
   const save = async () => {
     if (!result) return;
+    if (isDesktop) { await revealFile(result); setNote(tr('Saved in your Videos folder (Mia Studio > thumbnails). In YouTube Studio, choose "Upload thumbnail".')); return; }
     const perm = await Media.requestPermissionsAsync(true);
     if (!perm.granted) { setNote(tr('Allow access to photos and videos to save to the gallery.')); return; }
     await Media.Asset.create(result);
@@ -111,8 +114,8 @@ export default function ThumbnailScreen() {
       <Button title={tr('Make thumbnail')} icon="image-edit-outline" busy={busy} disabled={!image} onPress={make} />
       {result && (
         <>
-          <Button kind="secondary" icon="download" title={tr('Save to gallery')} onPress={save} />
-          <Button kind="secondary" icon="share-variant" title={tr('Share')} onPress={() => Sharing.shareAsync(result, { mimeType: 'image/jpeg' })} />
+          <Button kind="secondary" icon={isDesktop ? 'folder-open-outline' : 'download'} title={isDesktop ? tr('Show in folder') : tr('Save to gallery')} onPress={save} />
+          {!isDesktop && <Button kind="secondary" icon="share-variant" title={tr('Share')} onPress={() => Sharing.shareAsync(result, { mimeType: 'image/jpeg' })} />}
         </>
       )}
     </Screen>
