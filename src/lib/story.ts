@@ -1,4 +1,5 @@
-import { generateJson, type AiSource } from './ai';
+import { generateJson, hasAi, type AiSource } from './ai';
+import { writeWithEngine } from './storyEngine';
 import type { Settings } from './settings';
 import {
   ACTIONS, BACKGROUNDS, CRITTERS, EFFECTS, MOODS, languageName,
@@ -126,7 +127,7 @@ function merge(parts: Story[], req: PuppetRequest): Story {
     const map: Record<string, string> = {};
     for (const c of p.characters) {
       const existing = chars.find((x) => x.id === c.id);
-      if (existing && (HOST_IDS.has(c.id) || c.id.startsWith('custom'))) { map[c.id] = c.id; continue; }
+      if (existing && (HOST_IDS.has(c.id) || c.id.startsWith('custom') || existing.name === c.name)) { map[c.id] = c.id; continue; }
       const id = existing ? `${c.id}_${i + 1}` : c.id;
       map[c.id] = id;
       chars.push({ ...c, id });
@@ -135,7 +136,7 @@ function merge(parts: Story[], req: PuppetRequest): Story {
   });
   const scenes = parts.flatMap((p, i) => p.scenes.map((s, k) => ({
     ...s,
-    title: k === 0 ? `${i + 1}. ${p.title.replace(/[^\p{L}\p{N}\s'!?,.-]/gu, '').trim()}`.slice(0, 40) : s.title,
+    title: k === 0 ? `${i + 1}. ${p.title.split(' | ')[0].replace(/[^\p{L}\p{N}\s'!?,.-]/gu, '').trim()}`.slice(0, 40) : s.title,
     beats: s.beats.map((b) => ({
       ...b,
       speaker: idMap[i][b.speaker] ?? b.speaker,
@@ -144,7 +145,7 @@ function merge(parts: Story[], req: PuppetRequest): Story {
   })));
   const name = req.useHosts ? 'Mia & Arjun Story Time' : 'Story Time';
   return {
-    title: `${name}: ${parts.length} stories 🎭`.slice(0, 90),
+    title: `${parts[0].title.split(' | ')[0]} + ${parts.length - 1} more | ${name}`.slice(0, 90),
     description: `${parts.map((p, i) => `${i + 1}. ${p.title}`).join('\n')}\n\n${parts[0].description}`,
     tags: Array.from(new Set(parts.flatMap((p) => p.tags))).slice(0, 15),
     music: parts[0].music,
@@ -154,171 +155,29 @@ function merge(parts: Story[], req: PuppetRequest): Story {
 }
 
 /**
- * Writes a whole puppet show. Each part is written online when possible (following the idea),
- * otherwise by the offline writer, so it always finishes.
+ * Writes a whole puppet show. The built-in story engine writes it on the phone (free, no internet).
+ * If the creator added their own Gemini key or a server, that AI is tried first.
  */
-export async function writePuppetShow(req: PuppetRequest, s: Settings, onStep: (label: string) => void): Promise<{ story: Story; sources: (AiSource | 'offline')[] }> {
+export async function writePuppetShow(req: PuppetRequest, s: Settings, onStep: (label: string) => void): Promise<{ story: Story; sources: (AiSource | 'engine')[] }> {
   const lengths = planParts(req.minutes);
   const stories: Story[] = [];
-  const sources: (AiSource | 'offline')[] = [];
+  const plots: string[] = [];
+  const sources: (AiSource | 'engine')[] = [];
+  const useAi = hasAi(s);
   for (let i = 0; i < lengths.length; i++) {
     onStep(lengths.length > 1 ? `Writing story ${i + 1} of ${lengths.length}…` : 'Writing the story…');
-    try {
-      const { data, source } = await generateJson(puppetPrompt(req, i, lengths.length, lengths[i], stories.map((x) => x.title)), s);
-      stories.push(sanitize(data, req));
-      sources.push(source);
-    } catch {
-      stories.push(writeOffline(req, i, lengths.length, lengths[i]));
-      sources.push('offline');
+    if (useAi) {
+      try {
+        const { data, source } = await generateJson(puppetPrompt(req, i, lengths.length, lengths[i], stories.map((x) => x.title)), s);
+        stories.push(sanitize(data, req));
+        sources.push(source);
+        continue;
+      } catch { /* fall through to the engine */ }
     }
+    const st = writeWithEngine(req, i, lengths.length, lengths[i], plots as any);
+    plots.push(st.plot);
+    stories.push(st);
+    sources.push('engine');
   }
   return { story: merge(stories, req), sources };
-}
-
-// ---------------------------------------------------------------- offline writer
-
-const ANIMALS: [RegExp, string, string][] = [
-  [/pupp|dog|doggy|कुत्त|पिल्ल|நாய்/i, 'dog', 'Bholu the Puppy'],
-  [/kitt|cat|बिल्ली|பூனை/i, 'cat', 'Minnie the Kitten'],
-  [/rabbit|bunny|खरगोश|முயல்/i, 'bunny', 'Chiku the Bunny'],
-  [/bear|भालू|கரடி/i, 'bear', 'Bablu the Bear'],
-  [/lion|शेर|சிங்க/i, 'lion', 'Sheru the Lion'],
-  [/elephant|हाथी|யானை/i, 'elephant', 'Gajju the Elephant'],
-  [/monkey|बंदर|குரங்கு/i, 'monkey', 'Mintu the Monkey'],
-  [/owl|उल्लू|ஆந்தை/i, 'owl', 'Ollie the Owl'],
-  [/parrot|sparrow|bird|चिड़िया|तोता|பறவை|கிளி/i, 'bird', 'Tweety the Bird'],
-  [/panda/i, 'panda', 'Pip the Panda'],
-  [/fox|लोमड़ी|நரி/i, 'fox', 'Foxy the Fox'],
-  [/pig|सूअर/i, 'pig', 'Pinku the Piglet'],
-  [/cow|calf|गाय|பசு/i, 'cow', 'Gauri the Cow'],
-  [/mouse|rat|चूहा|எலி/i, 'mouse', 'Chinku the Mouse'],
-  [/frog|मेंढक|தவளை/i, 'frog', 'Tinku the Frog'],
-  [/duck|बत्तख|வாத்து/i, 'duck', 'Dolly the Duck'],
-];
-const PLACES: [RegExp, string, string][] = [
-  [/moon|space|star|rocket|planet|चाँद|चंद्र|நிலா/i, 'space', 'stars'],
-  [/rain|बारिश|மழை/i, 'park', 'rain'],
-  [/sea|beach|ocean|समुद्र|கடல்/i, 'beach', 'bubbles'],
-  [/underwater|fish|मछली|மீன்/i, 'underwater', 'bubbles'],
-  [/jungle|जंगल|காடு/i, 'jungle', 'none'],
-  [/forest|tree|पेड़|மரம்/i, 'forest', 'none'],
-  [/school|class|teacher|स्कूल|பள்ளி/i, 'classroom', 'none'],
-  [/farm|village|गाँव|गांव|கிராம/i, 'farm', 'none'],
-  [/snow|winter|बर्फ|பனி/i, 'snow', 'snow'],
-  [/night|sleep|bed|dark|रात|இரவு/i, 'night', 'zzz'],
-  [/city|road|market|bus|शहर|நகர/i, 'city', 'none'],
-  [/home|house|room|घर|வீடு/i, 'room', 'none'],
-  [/race|run|sport|game|दौड़|ஓட்ட/i, 'track', 'none'],
-];
-const LESSONS: [RegExp, string][] = [
-  [/share|sharing|बाँट|பகிர்/i, 'sharing makes everyone happy'],
-  [/angry|anger|गुस्सा|கோப/i, 'taking a deep breath when we feel angry'],
-  [/lost|help|मदद|உதவ/i, 'always helping someone who needs us'],
-  [/scared|afraid|dark|brave|डर|பய/i, 'being brave even when we feel scared'],
-  [/lie|truth|honest|सच|உண்மை/i, 'always telling the truth'],
-  [/clean|wash|साफ|சுத்த/i, 'keeping ourselves and our home clean'],
-  [/friend|दोस्त|நண்ப/i, 'being a good friend'],
-  [/win|lose|race|हार|ஜெய/i, 'doing our best is what really matters'],
-];
-const FALLBACK_ANIMALS: [string, string][] = [['bunny', 'Chiku the Bunny'], ['elephant', 'Gajju the Elephant'], ['monkey', 'Mintu the Monkey'], ['owl', 'Ollie the Owl'], ['duck', 'Dolly the Duck'], ['lion', 'Sheru the Lion']];
-const COLORS: Record<string, string> = { dog: '#C8915A', cat: '#F4A261', bunny: '#F2E8DC', bear: '#8B5A2B', lion: '#E9A23B', elephant: '#9AA5B1', monkey: '#9C6B3E', owl: '#A0703C', bird: '#4CC9F0', panda: '#F5F5F5', fox: '#E76F51', pig: '#F4ACB7', cow: '#FFFFFF', mouse: '#B0B0B0', frog: '#70C25A', duck: '#FFD23F' };
-const PITCH: Record<string, number> = { dog: 1.4, cat: 1.45, bunny: 1.6, bear: 0.7, lion: 0.65, elephant: 0.7, monkey: 1.5, owl: 0.85, bird: 1.75, panda: 1.2, fox: 1.25, pig: 1.4, cow: 0.8, mouse: 1.8, frog: 1.3, duck: 1.7 };
-
-/** A complete little puppet show built from the idea's own animals, place and lesson — no internet needed. */
-export function writeOffline(req: PuppetRequest, part = 0, parts = 1, minutes = 3): Story {
-  const idea = req.idea.trim().replace(/[.!?]+$/, '');
-  const found = ANIMALS.filter(([re]) => re.test(idea)).map(([, k, n]) => [k, n] as [string, string]);
-  const pool = [...found, ...FALLBACK_ANIMALS.filter(([k]) => !found.some(([f]) => f === k))];
-  const shift = found.length ? 0 : part * 2;
-  const ai = shift % pool.length;
-  let bi = (shift + 1 + part) % pool.length;
-  if (bi === ai) bi = (bi + 1) % pool.length;
-  const [aKind, aName0] = pool[ai];
-  const [bKind, bName0] = pool[bi];
-  // names the user gave ("a rabbit called Rosy") win over the built-in ones
-  const given = [...idea.matchAll(/\b(?:called|named)\s+([A-Z][\p{L}]+)/gu)].map((m) => m[1]);
-  const rename = (n: string, i: number) => (given[i] && found.length > i ? `${given[i]} the ${n.split(' the ')[1] ?? n}` : n);
-  const aName = rename(aName0, ai === 0 ? 0 : -1);
-  const bName = rename(bName0, bi === 1 ? 1 : -1);
-  const place = PLACES.find(([re]) => re.test(idea));
-  const bg = place?.[1] ?? ['park', 'forest', 'farm', 'beach', 'jungle', 'room'][part % 6];
-  const fx = place?.[2] ?? 'none';
-  const lesson = LESSONS.find(([re]) => re.test(idea))?.[1] ?? ['being kind to everyone', 'sharing makes everyone happy', 'never giving up', 'working together'][part % 4];
-
-  const hostCast = req.useHosts ? HOSTS.map((h) => ({ ...h })) : [];
-  const custom = req.customCharacters.map((c, i) => ({ id: `custom${i + 1}`, name: c.name, look: c.name, image: c.image, voice: { pitch: 1.1, rate: 1 } }));
-  const A: StoryCharacter = { id: aKind, name: aName, look: aName, builtin: aKind, color: COLORS[aKind], voice: { pitch: PITCH[aKind], rate: 1 } };
-  const B: StoryCharacter = { id: bKind === aKind ? `${bKind}2` : bKind, name: bName, look: bName, builtin: bKind, color: COLORS[bKind], voice: { pitch: PITCH[bKind] ?? 1.1, rate: 1 } };
-  const a = A.id, b = B.id, an = aName.split(' ')[0], bn = bName.split(' ')[0];
-  const helper = custom[0]?.id ?? b;
-  const hn = custom[0]?.name ?? bn;
-  // narration lines are told by the hosts in turn (or a narrator)
-  let turn = 0;
-  const N = () => (req.useHosts ? HOSTS[turn++ % 2].id : 'narrator');
-  const beat = (speaker: string, text: string, actions: Record<string, string> = {}, effect = 'none'): StoryBeat => ({ speaker, text, actions, effect });
-
-  const intro: StoryBeat[] = req.useHosts
-    ? (part === 0
-      ? [beat('mia', 'Hello, hello, my little friends! I am Mia, and welcome to our puppet show!', { mia: 'wave' }, 'stars'),
-         beat('arjun', 'And I am Arjun! Are you ready for a wonderful story today? Let us clap our hands together!', { arjun: 'hop' }),
-         beat('mia', `Today's story is about this: ${idea}. Let us watch and find out what happens!`, { mia: 'think' })]
-      : [beat('arjun', 'Wow, that was such a lovely story! Are you ready for another one, friends?', { arjun: 'hop' }),
-         beat('mia', `Here is our next story. It is about ${an} and ${bn}. Let us watch!`, { mia: 'wave' })])
-    : [beat('narrator', `Once upon a time, ${idea}.`)];
-
-  const s1: StoryBeat[] = [
-    beat(N(), `Once upon a time, in a lovely ${bg === 'room' ? 'little house' : bg}, there lived a happy little friend called ${aName}.`, { [a]: 'walk_in' }),
-    beat(a, `Hello everyone! I am ${an}. Today is going to be a special day, I can feel it!`, { [a]: 'hop' }),
-    beat(N(), `${an}'s best friend, ${bName}, came along to play.`, { [b]: 'walk_in' }),
-    beat(b, `Good morning, ${an}! What shall we do today? Shall we go on a little adventure?`, { [b]: 'wave' }),
-    beat(a, `Yes! Let us go! ${idea.length < 70 ? `I want to see what happens when ${idea.toLowerCase()}.` : 'I am so excited!'}`, { [a]: 'dance' }, 'stars'),
-  ];
-  const s2: StoryBeat[] = [
-    beat(N(), 'But then, something unexpected happened. Oh no! Can you guess what it was, friends?', { [a]: 'surprised', [b]: 'surprised' }, fx === 'none' ? 'wind' : fx),
-    beat(b, `Oh dear, ${an}! What do we do now? I feel a little worried.`, { [b]: 'scared' }),
-    beat(a, 'Hmm, let me think. When we have a problem, we stay calm and think together.', { [a]: 'think' }),
-    beat(N(), `${an} and ${bn} took a deep breath. In, and out. Let us do it with them, friends! In, and out.`, { [a]: 'idle', [b]: 'idle' }),
-    beat(helper, `Hello! I heard you need help. I am ${hn}. Maybe we can solve this together?`, { [helper]: helper === b ? 'hop' : 'walk_in' }),
-    beat(a, 'Oh, thank you so much! Together we are stronger.', { [a]: 'hop' }),
-  ];
-  const s3: StoryBeat[] = [
-    beat(N(), 'They tried one way. It did not work. They tried another way. Still it did not work!', { [a]: 'run', [b]: 'think' }),
-    beat(b, 'Should we give up?', { [b]: 'sad' }),
-    beat(a, 'No way! Let us try one more time, and this time we will help each other.', { [a]: 'hop' }),
-    beat(N(), 'And guess what, friends? This time, it worked!', { [a]: 'dance', [b]: 'dance' }, 'confetti'),
-    beat(b, `Hooray! We did it, ${an}! You are the best friend ever.`, { [b]: 'hop' }, 'hearts'),
-    beat(a, `We did it together! That is the best part.`, { [a]: 'wave' }, 'hearts'),
-  ];
-  const outro: StoryBeat[] = req.useHosts
-    ? [beat('mia', `Wasn't that wonderful? ${an} and ${bn} learned about ${lesson}.`, { mia: 'hop' }, 'stars'),
-       beat('arjun', `Friends, will you remember that too? ${lesson.charAt(0).toUpperCase() + lesson.slice(1)}!`, { arjun: 'think' }),
-       ...(part === parts - 1
-         ? [beat('mia', 'Thank you for watching our puppet show today!', { mia: 'wave' }),
-            beat('arjun', 'Bye bye, friends! See you in the next story!', { arjun: 'wave', mia: 'wave' }, 'confetti')]
-         : [])]
-    : [beat('narrator', `And that is how ${an} and ${bn} learned about ${lesson}. The end!`, {}, 'hearts')];
-
-  // longer parts repeat the adventure with a new twist so the timing fits
-  const extra: StoryBeat[] = minutes >= 4 ? [
-    beat(N(), `Later that day, ${an} and ${bn} found a little friend who was sad and alone.`, { [a]: 'walk_in', [b]: 'walk_in' }),
-    beat(b, 'Do not be sad! Would you like to play with us?', { [b]: 'wave' }),
-    beat(a, `Remember what we learned today? ${lesson.charAt(0).toUpperCase() + lesson.slice(1)}!`, { [a]: 'hop' }, 'stars'),
-    beat(N(), 'And so the three friends played together until the sun went down.', { [a]: 'dance', [b]: 'dance' }, 'hearts'),
-  ] : [];
-
-  const scenes: StoryScene[] = [
-    { background: bg, title: part === 0 ? 'Story time!' : `Story ${part + 1}`, beats: [...intro, ...s1] },
-    { background: bg, title: 'Uh oh!', beats: s2 },
-    { background: bg, title: 'Together!', beats: [...s3, ...extra, ...outro] },
-  ];
-  const chars = [...hostCast, ...custom, A, B];
-  const title = `${an} and ${bn}: ${idea.slice(0, 36)} 🌟`;
-  return {
-    title,
-    description: `A gentle puppet story about ${lesson}! ${req.useHosts ? 'Mia and Arjun tell the story. ' : ''}#kidsstories #puppetshow #storiesforkids #moralstories`,
-    tags: ['kids stories', 'puppet show', 'moral stories', 'bedtime stories', lesson],
-    music: fx === 'zzz' ? 'sleepy' : 'happy',
-    characters: chars,
-    scenes,
-  };
 }

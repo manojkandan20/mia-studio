@@ -1,5 +1,8 @@
 /** Hindi app text. Keys are the English strings used with t('...'). Missing keys fall back to English. */
 export const hi: Record<string, string> = {
+  "No facts were found for this topic, so here is an outline. Write your own lines, or try a clearer topic such as \"the moon\" or \"honey bees\".": "इस विषय पर तथ्य नहीं मिले, इसलिए यह एक ढाँचा है। अपनी लाइनें लिखें, या कोई साफ़ विषय आज़माएँ जैसे \"चाँद\" या \"मधुमक्खी\"।",
+  "Wikipedia has no article on this in your language, so the script is in English.": "आपकी भाषा में विकिपीडिया पर इस विषय का लेख नहीं है, इसलिए स्क्रिप्ट अंग्रेज़ी में है।",
+  "The built-in story writer writes in English for now, so this show is in English. You can rewrite any line in your language before making the video.": "बिल्ट-इन कहानी लेखक अभी अंग्रेज़ी में लिखता है, इसलिए यह शो अंग्रेज़ी में है। वीडियो बनाने से पहले आप कोई भी लाइन अपनी भाषा में लिख सकते हैं।",
   "Videos are made in the Mia Studio Android app. In the browser you can write and edit the story.": "वीडियो Mia Studio के Android ऐप में बनते हैं। ब्राउज़र में आप कहानी लिख और बदल सकते हैं।",
   "The AI writer could not be reached, so a simpler built-in writer was used. Check the lines before making the video. For stories that always follow your idea, add a free Google Gemini key in Settings > Advanced.": "AI लेखक से संपर्क नहीं हो सका, इसलिए आसान बिल्ट-इन लेखक का इस्तेमाल हुआ। वीडियो बनाने से पहले लाइनें जाँच लें। आपके आइडिया पर ही कहानी पाने के लिए सेटिंग > उन्नत में मुफ़्त Google Gemini key डालें।",
   "2 videos with AI pictures are free every day. After that, watch a short ad to unlock more.": "AI तस्वीरों वाले 2 वीडियो हर दिन मुफ़्त हैं। उसके बाद और बनाने के लिए एक छोटा विज्ञापन देखें।",

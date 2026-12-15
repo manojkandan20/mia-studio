@@ -10,7 +10,7 @@ import { cancelRender, makeVideo, type Step } from '@/lib/pipeline';
 import { deleteProject, getProject, saveProject } from '@/lib/projects';
 import { useSettings } from '@/lib/settings';
 import { sp, useTheme } from '@/lib/theme';
-import { MOODS, type Project } from '@/lib/types';
+import { LANGUAGES, MOODS, type Project } from '@/lib/types';
 
 /** True when making this video will call the AI picture service (the costly part we ask an ad for). */
 function needsAiPictures(p: Project) {
@@ -116,6 +116,8 @@ export default function ProjectScreen() {
             {tr('{n} lines · about {m} min', { n: lines, m: p.minutes < 1 ? '<1' : Math.round(p.minutes) })}
             {p.mode === 'puppet' ? ' · ' + speakers.map((c) => c.name).join(', ') : ''}
           </T>
+          <Choice label={tr('Voice and caption language')} value={p.language} onChange={(v) => edit((d) => { d.language = v; })}
+            options={LANGUAGES.map((l) => ({ label: l.native, value: l.code }))} />
           <Choice label={tr('Music')} value={story.music} onChange={(v) => edit((d) => { d.story!.music = v; })}
             options={[...MOODS.map((m) => ({ label: tr(m[0].toUpperCase() + m.slice(1)), value: m as string })), { label: tr('None'), value: 'none' }]} />
 

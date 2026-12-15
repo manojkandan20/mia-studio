@@ -22,17 +22,19 @@ async function bundledPath(id: string) {
   return a.localUri ?? a.uri;
 }
 
-const OFFLINE_NOTE = 'The AI writer could not be reached, so a simpler built-in writer was used. Check the lines before making the video. For stories that always follow your idea, add a free Google Gemini key in Settings > Advanced.';
 
 // ---------------------------------------------------------------- drafts
 
 export async function createPuppetDraft(req: PuppetRequest, s: Settings, onStep: (st: Step) => void): Promise<Project> {
   const { story, sources } = await writePuppetShow(req, s, (label) => onStep({ label, progress: 0 }));
+  // the built-in story engine writes English (Hinglish voices read it well too)
+  const english = /^en|^hinglish/.test(req.language);
+  const language = sources.includes('engine') && !english ? 'en-IN' : req.language;
   const p: Project = {
     id: newId(), mode: 'puppet', status: 'draft', title: story.title, description: story.description, tags: story.tags,
-    aspect: req.aspect, minutes: req.minutes, language: req.language, createdAt: Date.now(), updatedAt: Date.now(),
+    aspect: req.aspect, minutes: req.minutes, language, createdAt: Date.now(), updatedAt: Date.now(),
     story, idea: req.idea, useHosts: req.useHosts, captionStyle: s.captionStyle,
-    error: sources.includes('offline') ? OFFLINE_NOTE : undefined,
+    error: language !== req.language ? 'The built-in story writer writes in English for now, so this show is in English. You can rewrite any line in your language before making the video.' : undefined,
   };
   await saveProject(p);
   return p;
@@ -40,12 +42,14 @@ export async function createPuppetDraft(req: PuppetRequest, s: Settings, onStep:
 
 export async function createFacelessDraft(req: FacelessRequest, s: Settings, onStep: (st: Step) => void): Promise<Project> {
   onStep({ label: req.ownScript.trim() ? 'Preparing your script…' : 'Writing the script…', progress: 0 });
-  const { story, source } = await writeFaceless(req, s);
+  const { story, source, language } = await writeFaceless(req, s);
   const p: Project = {
     id: newId(), mode: 'faceless', status: 'draft', title: story.title, description: story.description, tags: story.tags,
-    aspect: req.aspect, minutes: req.minutes, language: req.language, createdAt: Date.now(), updatedAt: Date.now(),
+    aspect: req.aspect, minutes: req.minutes, language: language ?? req.language, createdAt: Date.now(), updatedAt: Date.now(),
     story, idea: req.topic, visuals: req.visuals, photos: req.photos, captionStyle: 'bold', accent: '#FFD60A',
-    error: source === 'offline' ? OFFLINE_NOTE : undefined,
+    error: source === 'outline'
+      ? 'No facts were found for this topic, so here is an outline. Write your own lines, or try a clearer topic such as "the moon" or "honey bees".'
+      : language ? 'Wikipedia has no article on this in your language, so the script is in English.' : undefined,
   };
   await saveProject(p);
   return p;

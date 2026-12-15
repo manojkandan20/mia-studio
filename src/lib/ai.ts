@@ -7,8 +7,7 @@ import type { Settings } from './settings';
  * Text AI with automatic fallbacks, so stories follow the user's idea even with no key:
  *   1. the app's own server (holds the paid Gemini key; set "backendUrl")
  *   2. the user's own Gemini key (advanced setting)
- *   3. a free public writer (Pollinations, no key, rate-limited)
- * Callers fall back to the offline writer if all of these fail.
+ * Both are optional: without them the app's built-in writers do the work on the phone.
  */
 
 export function backendUrl(s: Settings): string {
@@ -70,35 +69,12 @@ async function viaGemini(s: Settings, prompt: string): Promise<string> {
   return body?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('') ?? '';
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function viaFreeWriter(prompt: string): Promise<string> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch('https://text.pollinations.ai/openai', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'openai',
-        messages: [
-          { role: 'system', content: 'You are a careful writer. Reply with one JSON object only, no other text.' },
-          { role: 'user', content: prompt },
-        ],
-        response_format: { type: 'json_object' },
-        seed: Math.floor(Math.random() * 1e6),
-        private: true,
-      }),
-    });
-    if (res.status === 429 || res.status >= 500) { await sleep(8000 * (attempt + 1)); continue; }
-    const body = await res.json().catch(() => null);
-    if (!res.ok || !body) throw new Error(`Free writer error ${res.status}`);
-    const text = body?.choices?.[0]?.message?.content;
-    if (typeof text === 'string' && text.includes('{')) return text;
-    throw new Error('Free writer returned nothing.');
-  }
-  throw new Error('The free writer is busy. Please try again in a minute.');
-}
 
-export type AiSource = 'server' | 'gemini' | 'free';
+export type AiSource = 'server' | 'gemini';
+
+/** True when an AI writer is set up (the app's server or the creator's own Gemini key). */
+export const hasAi = (s: Settings) => !!(backendUrl(s) || s.geminiKey);
 
 /** Asks for a JSON answer. Throws only if every online writer failed. */
 export async function generateJson<T = any>(prompt: string, s: Settings, timeoutMs = 120_000): Promise<{ data: T; source: AiSource }> {
@@ -112,7 +88,5 @@ export async function generateJson<T = any>(prompt: string, s: Settings, timeout
     try { return { data: parseJson<T>(await withTimeout(viaGemini(s, prompt), timeoutMs)), source: 'gemini' }; }
     catch (e) { errors.push(`gemini: ${(e as Error).message}`); }
   }
-  try { return { data: parseJson<T>(await withTimeout(viaFreeWriter(prompt), timeoutMs)), source: 'free' }; }
-  catch (e) { errors.push(`free: ${(e as Error).message}`); }
-  throw new Error(errors.join(' | '));
+  throw new Error(errors.join(' | ') || 'No AI writer is set up.');
 }

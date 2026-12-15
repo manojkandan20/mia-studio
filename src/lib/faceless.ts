@@ -1,4 +1,5 @@
-import { generateJson, type AiSource } from './ai';
+import { generateJson, hasAi, type AiSource } from './ai';
+import { findArticle, hookFor, sentences, subjectOf } from './wiki';
 import type { Settings } from './settings';
 import { MOODS, languageName, type FacelessRequest, type Story, type StoryBeat } from './types';
 
@@ -49,25 +50,59 @@ export function scriptFromText(text: string, title: string): Story {
   return toStory(title || lines[0]?.text.slice(0, 60) || 'My video', '', [], 'calm', lines);
 }
 
-export async function writeFaceless(req: FacelessRequest, s: Settings): Promise<{ story: Story; source: AiSource | 'own' | 'offline' }> {
+export type FacelessSource = AiSource | 'own' | 'wikipedia' | 'outline';
+
+/**
+ * Script for a faceless video. Free by default: facts from Wikipedia in the video's language.
+ * The creator's own Gemini key or server is used first when set up.
+ * `language` is returned when the script had to be written in another language.
+ */
+export async function writeFaceless(req: FacelessRequest, s: Settings): Promise<{ story: Story; source: FacelessSource; language?: string }> {
   if (req.ownScript.trim()) return { story: scriptFromText(req.ownScript, req.topic), source: 'own' };
-  try {
-    const { data, source } = await generateJson(prompt(req), s);
-    const music = (MOODS as readonly string[]).includes(data?.music) ? data.music : 'calm';
-    const story = toStory(String(data?.title ?? req.topic), String(data?.description ?? ''), (data?.tags ?? []).map(String), music,
-      Array.isArray(data?.lines) ? data.lines : []);
-    return { story, source };
-  } catch {
-    // offline: a simple, honest outline the creator can edit before making the video
-    const t = req.topic.trim();
-    const lines = [
-      { text: `Did you know this about ${t}?`, visual: t },
-      { text: `Here are a few things everyone should know about ${t}.`, visual: t },
-      { text: 'First, write your most interesting point here.', visual: t },
-      { text: 'Second, add a surprising fact or a quick tip.', visual: t },
-      { text: 'Third, share a real example people can relate to.', visual: t },
-      { text: `What do you think about ${t}? Tell me in the comments!`, visual: t },
-    ];
-    return { story: toStory(`${t} 🤔`, `${t} explained simply. #shorts #facts`, [t, 'shorts', 'facts'], 'calm', lines), source: 'offline' };
+  if (hasAi(s)) {
+    try {
+      const { data, source } = await generateJson(prompt(req), s);
+      const music = (MOODS as readonly string[]).includes(data?.music) ? data.music : 'calm';
+      const story = toStory(String(data?.title ?? req.topic), String(data?.description ?? ''), (data?.tags ?? []).map(String), music,
+        Array.isArray(data?.lines) ? data.lines : []);
+      return { story, source };
+    } catch { /* free writer below */ }
   }
+  const t = req.topic.trim();
+  try {
+    const art = await findArticle(t, req.language);
+    const facts = art ? sentences(art.extract) : [];
+    if (art && facts.length >= 3) {
+      const want = Math.max(5, Math.round(req.minutes * 10));
+      const chosen = facts.slice(0, want);
+      const localSubject = art.lang === 'en' ? subjectOf(t).replace(/^./, (m) => m.toUpperCase()) : art.title;
+      const [hook, close] = hookFor(req.language, art.lang, localSubject);
+      const visual = art.lang === 'en' ? art.title : subjectOf(t);
+      const lines = [
+        { text: hook, visual: `${visual}, beautiful wide shot` },
+        ...chosen.map((f) => ({ text: f, visual: `${visual}, ${f.slice(0, 120)}` })),
+        { text: close, visual: `${visual}, close-up` },
+      ];
+      const music = req.tone === 'calm' ? 'calm' : req.tone === 'dramatic' ? 'adventure' : 'happy';
+      const tags = [art.title, subjectOf(t), 'facts', 'shorts', 'did you know', 'education'];
+      const story = toStory(
+        (art.lang === "en" ? `${art.title}: ${chosen.length} facts 🤯` : `${art.title} 🤯`).slice(0, 90),
+        `${chosen[0]}\n\nSource: Wikipedia — ${art.url} (CC BY-SA 4.0)\n\n#facts #didyouknow #shorts #${art.title.replace(/[^\p{L}\p{N}]/gu, '')}`,
+        tags, music, lines,
+      );
+      const wanted = req.language.toLowerCase().split('-')[0];
+      const language = wanted !== 'hinglish' && wanted !== art.lang ? (art.lang === 'en' ? 'en-IN' : undefined) : undefined;
+      return { story, source: 'wikipedia', language };
+    }
+  } catch { /* outline below */ }
+  // nothing found (e.g. a personal topic): an honest outline the creator fills in
+  const lines = [
+    { text: `Did you know this about ${t}?`, visual: t },
+    { text: `Here are a few things everyone should know about ${t}.`, visual: t },
+    { text: 'First, write your most interesting point here.', visual: t },
+    { text: 'Second, add a surprising fact or a quick tip.', visual: t },
+    { text: 'Third, share a real example people can relate to.', visual: t },
+    { text: `What do you think about ${t}? Tell me in the comments!`, visual: t },
+  ];
+  return { story: toStory(`${t} 🤔`, `${t} explained simply. #shorts #facts`, [t, 'shorts', 'facts'], 'calm', lines), source: 'outline' };
 }
